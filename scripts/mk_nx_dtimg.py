@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Erzeugt ein NX dtimg (Switchroot/L4T/Android-dt_table-Format) für ODIN.
+"""Create an NX dtimg (Switchroot/L4T/Android dt_table format) for ODIN.
 
-Format rückwärts abgeleitet aus Armada armada-switch-sd-files.zip
-(switchroot/armada/nx-plat.dtimg, Release switch-2026.12.08).
+Format reverse-engineered from Armada armada-switch-sd-files.zip
+(switchroot/armada/nx-plat.dtimg, release switch-2026.12.08).
 
-Header (BE, 32 Byte, exakt wie Armada nx-plat.dtimg):
+Header (BE, 32 bytes, exactly as in Armada nx-plat.dtimg):
   magic(0xd7b7ab1e), total_size, page_size(0x20), dt_entry_size(0x20),
   dt_entry_count, dt_entries_offset(0x20), header_field6(1000 = 0x3e8), version(0)
 
-Entry (BE, 32 Byte): size, offset, id(4 ASCII), rev(u32), custom[4](u32)
-DTB-Payload muss am Offset mit FDT-Magic 0xd00dfeed beginnen.
+Entry (BE, 32 bytes): size, offset, id(4 ASCII), rev(u32), custom[4](u32)
+DTB payload must start at offset with FDT magic 0xd00dfeed.
 """
 from __future__ import annotations
 
@@ -57,7 +57,7 @@ def main() -> int:
     for ident, rev, path in specs:
         blob = open(path, "rb").read()
         if len(blob) < 4 or struct.unpack(">I", blob[:4])[0] != FDT_MAGIC:
-            print(f"FEHLER: {path} hat keine DTB-Magic 0xd00dfeed", file=sys.stderr)
+            print(f"ERROR: {path} has no DTB magic 0xd00dfeed", file=sys.stderr)
             return 1
         entries.append((ident, rev, blob))
 
@@ -82,7 +82,7 @@ def main() -> int:
 
     out = bytearray()
     # header: magic,total_size,page_size(0x20),dt_entry_size(0x20),dt_entry_count,
-    #         dt_entries_offset(0x20),header_field6(1000 wie Armada),version(0)
+    #         dt_entries_offset(0x20),header_field6(1000 as in Armada),version(0)
     out += struct.pack(HEADER_FMT, MAGIC, 0, page_size, entry_size, count, entry_offset, 1000, 0)
     assert len(out) == header_size
 

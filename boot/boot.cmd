@@ -1,18 +1,18 @@
 # Switch Arch Linux (Erista/tegra210-odin) - minimal boot script
 # Build: mkimage -A arm64 -T script -C gzip -O linux -d boot/boot.cmd out/boot/boot.scr
 #
-# Vorlage: Armada boot.scr (armada-switch-sd-files.zip, Release switch-2026.12.08)
+# Template: Armada boot.scr (armada-switch-sd-files.zip, release switch-2026.12.08)
 #   kernload=0xA0000000 initaddr=0x92000000 fdtrload=0xA8000000 fdtraddr=0x8d000000
 #   dtimg load ${fdtrload} ${sku} ${fdtraddr} fdtrsize ; bootm ${kernload} ${initaddr} ${fdtraddr}
 
-# boot_dir aus hekate ${prefix} (boot_prefixes in hekate_ipl.ini), sonst Default
+# boot_dir from hekate ${prefix} (boot_prefixes in hekate_ipl.ini), otherwise default
 if test -n ${prefix}; then
   setenv boot_dir ${prefix}
 else
   setenv boot_dir /switchroot/arch/
 fi
 
-# Defaults (hekate/bootloader kann überschreiben)
+# Defaults (hekate/bootloader can override)
 test -n ${devnum}          || setenv devnum 1
 test -n ${distro_bootpart} || setenv distro_bootpart 1
 test -n ${id}              || setenv id SWR-ARCH
@@ -25,7 +25,7 @@ test -n ${autoboot}        || setenv autoboot 0
 test -n ${autoboot_list}   || setenv autoboot_list 0
 test -n ${sku}             || setenv sku 0
 
-# Adressen (wie Armada)
+# Addresses (as in Armada)
 setenv kernload 0xA0000000
 setenv initaddr 0x92000000
 setenv fdtrload 0xA8000000
@@ -34,34 +34,34 @@ setenv fdtraddr 0x8d000000
 echo "== Switch Arch boot =="
 echo "devnum=${devnum} part=${distro_bootpart} boot_dir=${boot_dir} sku=${sku} id=${id}"
 
-# Kernel/Initramfs/DTIMG laden (FAT32-Bootpartition)
+# Load kernel/initramfs/DTIMG (FAT32 boot partition)
 if load mmc ${devnum}:${distro_bootpart} ${kernload} ${boot_dir}/uImage; then
-  echo "uImage geladen"
+  echo "uImage loaded"
 else
-  echo "FEHLER: uImage nicht gefunden (${boot_dir}/uImage)"; sleep 10; reset
+  echo "ERROR: uImage not found (${boot_dir}/uImage)"; sleep 10; reset
 fi
 
 if load mmc ${devnum}:${distro_bootpart} ${initaddr} ${boot_dir}/initramfs; then
-  echo "initramfs geladen"
+  echo "initramfs loaded"
 else
-  echo "FEHLER: initramfs nicht gefunden (${boot_dir}/initramfs)"; sleep 10; reset
+  echo "ERROR: initramfs not found (${boot_dir}/initramfs)"; sleep 10; reset
 fi
 
 if load mmc ${devnum}:${distro_bootpart} ${fdtrload} ${boot_dir}/nx-plat.dtimg; then
-  echo "nx-plat.dtimg geladen"
+  echo "nx-plat.dtimg loaded"
 else
-  echo "FEHLER: nx-plat.dtimg nicht gefunden (${boot_dir}/nx-plat.dtimg)"; sleep 10; reset
+  echo "ERROR: nx-plat.dtimg not found (${boot_dir}/nx-plat.dtimg)"; sleep 10; reset
 fi
 
-# DTB für SKU aus dtimg auswählen (nicht den Container direkt an bootm übergeben)
+# Select DTB for SKU from dtimg (do not pass the container directly to bootm)
 if dtimg load ${fdtrload} ${sku} ${fdtraddr} fdtrsize; then
-  echo "DTB für sku=${sku} geladen (addr=${fdtraddr} size=${fdtrsize})"
+  echo "DTB loaded for sku=${sku} (addr=${fdtraddr} size=${fdtrsize})"
 else
-  echo "FEHLER: dtimg load fehlgeschlagen (sku=${sku})"; sleep 10; reset
+  echo "ERROR: dtimg load failed (sku=${sku})"; sleep 10; reset
 fi
 fdt addr ${fdtraddr} ${fdtrsize}
 
-# Cmdline (minimal, Arch; pmc_r2p/display_* wie Armada boot.scr)
+# Cmdline (minimal, Arch; pmc_r2p/display_* as in Armada boot.scr)
 setenv bootargs "root=LABEL=SWR-ARCH rw rootfstype=${rootfstype} rootwait \
   display_id=${display_id} display_model=${display_model} \
   fbcon=map:${fbconsole} consoleblank=0 \
@@ -69,15 +69,15 @@ setenv bootargs "root=LABEL=SWR-ARCH rw rootfstype=${rootfstype} rootwait \
   pmc_r2p.enabled=1 pmc_r2p.action=${r2p_action} \
   pmc_r2p.param1=${autoboot} pmc_r2p.param2=${autoboot_list}"
 
-# Konsole: fbcon=map:0 zeigt Konsole auf Framebuffer (map:9 blendet aus / Splash-Modus).
-# Keine Rotation in Armada-boot.scr gefunden.
+# Console: fbcon=map:0 shows console on framebuffer (map:9 hides it / splash mode).
+# No rotation found in Armada boot.scr.
 if test ${fbconsole} = 9; then
   setenv bootargs "${bootargs} splash"
 else
   setenv bootargs "${bootargs} console=tty0"
 fi
 
-# UART optional (rechte Joy-Con-Leiste, 115200 8N1)
+# UART optional (right Joy-Con rail, 115200 8N1)
 if test ${uart_port} = 1; then
   setenv bootargs "${bootargs} no_console_suspend console=ttyS0,115200,8n1"
   fdt set /serial@70006000 compatible nvidia,tegra20-uart
@@ -91,6 +91,6 @@ fi
 echo "bootargs=${bootargs}"
 bootm ${kernload} ${initaddr} ${fdtraddr}
 
-echo "FEHLER: bootm fehlgeschlagen"
+echo "ERROR: bootm failed"
 sleep 10
 reset

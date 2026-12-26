@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Phase 2: baut ALARM-aarch64 Rootfs für Switch V1 in build/rootfs (Verzeichnis, kein Blockgerät).
-# Muss vom Nutzer nach Prüfung selbst gestartet werden:
+# Phase 2: builds ALARM-aarch64 rootfs for Switch V1 in build/rootfs (directory, not a block device).
+# Must be started by the user after review:
 #   sudo bash /home/minenitemii/switch-arch-distro/scripts/build-rootfs.sh
 #
-# - keine Blockgeräte, keine dd/mkfs auf Devices
-# - arbeitet nur in build/rootfs
-# - prüft vor jedem Löschen auf Mounts (inkl. Mounts unter dem Verzeichnis)
-# - prüft ALARM-Tarball erneut per GPG-Signatur (Fingerprint muss exakt passen)
-# - extrahiert frisch mit bsdtar --numeric-owner --acls --xattrs
-# - nutzt arch-chroot + qemu-aarch64-static für pacman/depmod/passwd
+# - no block devices, no dd/mkfs on devices
+# - works only in build/rootfs
+# - checks for mounts before any deletion (including mounts under the directory)
+# - re-verifies ALARM tarball via GPG signature (fingerprint must match exactly)
+# - extracts freshly with bsdtar --numeric-owner --acls --xattrs
+# - uses arch-chroot + qemu-aarch64-static for pacman/depmod/passwd
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD="$ROOT/build"
@@ -23,36 +23,36 @@ MIRROR="https://ca.us.mirror.archlinuxarm.org/os"
 EXPECTED_FPR="68B3537F39A313B3E574D06777193F152BDBE6A6"
 KREL_FILE="$OUT/BUILDINFO"
 
-need() { command -v "$1" >/dev/null 2>&1 || { echo "FEHLT: $1" >&2; exit 1; }; }
+need() { command -v "$1" >/dev/null 2>&1 || { echo "MISSING: $1" >&2; exit 1; }; }
 
 for c in arch-chroot bsdtar gpg curl sha256sum findmnt mountpoint umount chroot qemu-aarch64-static getcap setcap getfattr debugfs sed awk; do
   need "$c"
 done
 
 if [[ ${EUID:-$(id -u)} -ne 0 ]]; then
-  echo "Bitte als root starten: sudo bash $0" >&2
+  echo "Please run as root: sudo bash $0" >&2
   exit 1
 fi
 
 if [[ ! -f "$KREL_FILE" ]]; then
-  echo "Kernel-BUILDINFO fehlt: $KREL_FILE (erst scripts/build-kernel.sh ausführen)" >&2
+  echo "Kernel BUILDINFO missing: $KREL_FILE (run scripts/build-kernel.sh first)" >&2
   exit 1
 fi
 KREL="$(grep '^KERNEL_RELEASE=' "$KREL_FILE" | cut -d= -f2-)"
 MODULES_TAR="$OUT/modules-${KREL}.tar"
-[[ -f "$MODULES_TAR" ]] || { echo "Modules-Tar fehlt: $MODULES_TAR" >&2; exit 1; }
+[[ -f "$MODULES_TAR" ]] || { echo "Modules tar missing: $MODULES_TAR" >&2; exit 1; }
 
 mkdir -p "$BUILD" "$DOWNLOADS"
 
-# --- Download falls nötig ---
+# --- Download if needed ---
 if [[ ! -f "$TARBALL" || ! -f "$SIG" ]]; then
-  echo "==> Lade ALARM-Tarball + Signatur"
+  echo "==> Downloading ALARM tarball + signature"
   curl -L -o "$TARBALL" "$MIRROR/ArchLinuxARM-aarch64-latest.tar.gz"
   curl -L -o "$SIG" "$MIRROR/ArchLinuxARM-aarch64-latest.tar.gz.sig"
 fi
 
-# --- Signaturprüfung (erneut, verpflichtend) ---
-echo "==> Prüfe GPG-Signatur (Fingerprint muss exakt passen)"
+# --- Signature verification (mandatory, repeated) ---
+echo "==> Checking GPG signature (fingerprint must match exactly)"
 TMPGPG="$(mktemp -d)"
 cleanup_gpg() { rm -rf "$TMPGPG"; }
 trap cleanup_gpg EXIT
@@ -65,11 +65,11 @@ if [[ "$FPR" != "$EXPECTED_FPR" ]]; then
   exit 1
 fi
 gpg --batch --verify "$SIG" "$TARBALL"
-echo "==> Signatur OK (Fingerprint $FPR)"
+echo "==> Signature OK (fingerprint $FPR)"
 echo "==> SHA256:"
 sha256sum "$TARBALL"
 
-# --- Mount-Schutz vor Löschung (findmnt -R erkennt nicht zuverlässig Nicht-Mountpoints) ---
+# --- Mount guard before deletion (findmnt -R does not reliably detect non-mountpoints) ---
 path_has_mounts() {
   local dir
   dir="$(readlink -f "$1")"
@@ -79,7 +79,7 @@ path_has_mounts() {
 ensure_unmounted() {
   local dir="$1"
   if [[ -e "$dir" ]] && path_has_mounts "$dir"; then
-    echo "ABBRUCH: Unter $dir sind Mounts aktiv:" >&2
+    echo "ABORT: Active mounts under $dir:" >&2
     findmnt -rn -o TARGET | awk -v p="$(readlink -f "$dir")" '$0 == p || index($0, p"/") == 1' >&2
     exit 1
   fi
@@ -106,32 +106,32 @@ trap 'cleanup_mounts; cleanup_gpg' EXIT
 
 ensure_unmounted "$ROOTFS"
 if [[ -d "$ROOTFS" ]]; then
-  echo "==> Lösche altes Rootfs (keine Mounts aktiv)"
+  echo "==> Removing old rootfs (no active mounts)"
   rm -rf "$ROOTFS"
 fi
 mkdir -p "$ROOTFS"
 
-# --- Frische Extraktion ---
-echo "==> Entpacke ALARM-Tarball (mit xattrs/acls)"
+# --- Fresh extraction ---
+echo "==> Extracting ALARM tarball (with xattrs/acls)"
 bsdtar --numeric-owner --acls --xattrs -xpf "$TARBALL" -C "$ROOTFS"
 
-# Sicherheitscheck: /lib muss Symlink sein (usr-merge)
+# Safety check: /lib must be a symlink (usr-merge)
 if [[ ! -L "$ROOTFS/lib" ]]; then
-  echo "FEHLER: $ROOTFS/lib ist kein Symlink (erwartet usr-merge). Prüfe Tarball/Layout." >&2
+  echo "ERROR: $ROOTFS/lib is not a symlink (expected usr-merge). Check tarball/layout." >&2
   ls -la "$ROOTFS/lib" | sed -n '1,10p' >&2
   exit 1
 fi
 
-# --- qemu für chroot ---
+# --- qemu for chroot ---
 install -Dm755 "$(command -v qemu-aarch64-static)" "$ROOTFS/usr/bin/qemu-aarch64-static"
 
-# --- Rootfs selbst bind-mounten (pacman space-check in arch-chroot) ---
+# --- Bind-mount rootfs onto itself (pacman space-check in arch-chroot) ---
 if ! mountpoint -q "$ROOTFS"; then
   mount --bind "$ROOTFS" "$ROOTFS"
 fi
 
-# --- ALARM-Kernel VOR pacman -Syu entfernen (erspart Download/Platz) ---
-echo "==> Entferne generischen ALARM-Kernel (falls installiert) vor Update"
+# --- Remove ALARM kernel BEFORE pacman -Syu (saves download/space) ---
+echo "==> Removing generic ALARM kernel (if installed) before update"
 arch-chroot "$ROOTFS" /usr/bin/bash -lc '
   set -euo pipefail
   if pacman -Q linux-aarch64 >/dev/null 2>&1; then
@@ -141,20 +141,20 @@ arch-chroot "$ROOTFS" /usr/bin/bash -lc '
   rm -rf /boot/dtbs
 '
 
-# --- pacman-key + update + pakete ---
-echo "==> pacman-key init/populate (kann dauern)"
+# --- pacman-key + update + packages ---
+echo "==> pacman-key init/populate (may take a while)"
 arch-chroot "$ROOTFS" /usr/bin/bash -lc '
   set -euo pipefail
   pacman-key --init
   pacman-key --populate archlinuxarm
 '
-# gpg-Agent/dirmngr im chroot beenden (arch-chroot hinterlässt sonst ggf. Prozesse)
+# Stop gpg-agent/dirmngr in chroot (arch-chroot may otherwise leave processes behind)
 arch-chroot "$ROOTFS" /usr/bin/bash -lc '
   gpgconf --homedir /etc/pacman.d/gnupg --kill all 2>/dev/null || true
   killall -q gpg-agent dirmngr keyboxd 2>/dev/null || true
 ' || true
 
-echo "==> pacman -Syu + Pakete"
+echo "==> pacman -Syu + packages"
 set +e
 arch-chroot "$ROOTFS" /usr/bin/bash -lc '
   set -euo pipefail
@@ -164,41 +164,41 @@ arch-chroot "$ROOTFS" /usr/bin/bash -lc '
 rc=$?
 set -e
 if [[ $rc -ne 0 ]]; then
-  echo "==> pacman fehlgeschlagen (rc=$rc), retry mit --disable-sandbox (nur Flag, keine dauerhafte Config-Änderung)"
+  echo "==> pacman failed (rc=$rc), retrying with --disable-sandbox (flag only, no permanent config change)"
   arch-chroot "$ROOTFS" /usr/bin/bash -lc '
     set -euo pipefail
     pacman -Syu --noconfirm --disable-sandbox
     pacman -S --noconfirm --needed --disable-sandbox sudo networkmanager openssh linux-firmware
   '
 fi
-# ggf. verbliebene pacman-gpg-Prozesse beenden
+# Stop any remaining pacman-gpg processes
 arch-chroot "$ROOTFS" /usr/bin/bash -lc '
   gpgconf --homedir /etc/pacman.d/gnupg --kill all 2>/dev/null || true
   killall -q gpg-agent dirmngr keyboxd 2>/dev/null || true
 ' || true
 
-# Broadcom-Firmware prüfen (für Switch WLAN/BT relevant)
-echo "==> Broadcom-Firmware (linux-firmware-broadcom) prüfen"
+# Check Broadcom firmware (relevant for Switch WLAN/BT)
+echo "==> Checking Broadcom firmware (linux-firmware-broadcom)"
 arch-chroot "$ROOTFS" /usr/bin/bash -lc '
   set -euo pipefail
   pacman -Qs linux-firmware-broadcom || true
-  ls /usr/lib/firmware/brcm/brcmfmac4356-pcie* 2>/dev/null | sed -n "1,10p" || echo "HINWEIS: brcmfmac4356-pcie nicht gefunden (ggf. board-spezifisch/UNGEPRÜFT)"
-  ls /usr/lib/firmware/brcm/BCM4356A3.hcd 2>/dev/null || echo "HINWEIS: BCM4356A3.hcd nicht gefunden (proprietär/board-spezifisch, UNGEPRÜFT)"
+  ls /usr/lib/firmware/brcm/brcmfmac4356-pcie* 2>/dev/null | sed -n "1,10p" || echo "NOTE: brcmfmac4356-pcie not found (possibly board-specific/UNVERIFIED)"
+  ls /usr/lib/firmware/brcm/BCM4356A3.hcd 2>/dev/null || echo "NOTE: BCM4356A3.hcd not found (proprietary/board-specific, UNVERIFIED)"
 '
 
-# --- Eigene Module installieren + depmod (ohne /lib zu beschädigen) ---
-echo "==> Installiere eigene Kernel-Module ($KREL)"
+# --- Install own kernel modules + depmod (without breaking /lib) ---
+echo "==> Installing own kernel modules ($KREL)"
 rm -rf "$ROOTFS/usr/lib/modules/$KREL"
 mkdir -p "$ROOTFS/usr/lib/modules"
 TMPMOD="$(mktemp -d)"
 tar --numeric-owner -xpf "$MODULES_TAR" -C "$TMPMOD"
-# Erwartete Struktur: lib/modules/<krel>/...
+# Expected structure: lib/modules/<krel>/...
 if [[ -d "$TMPMOD/lib/modules/$KREL" ]]; then
   cp -a "$TMPMOD/lib/modules/$KREL" "$ROOTFS/usr/lib/modules/"
 elif [[ -d "$TMPMOD/usr/lib/modules/$KREL" ]]; then
   cp -a "$TMPMOD/usr/lib/modules/$KREL" "$ROOTFS/usr/lib/modules/"
 else
-  echo "FEHLER: Konnte modules/$KREL im Tar nicht finden" >&2
+  echo "ERROR: Could not find modules/$KREL in tar" >&2
   find "$TMPMOD" -maxdepth 4 -type d | sed -n '1,30p' >&2
   rm -rf "$TMPMOD"
   exit 1
@@ -206,17 +206,17 @@ fi
 rm -rf "$TMPMOD"
 chown -R root:root "$ROOTFS/usr/lib/modules/$KREL"
 
-# /lib symlink muss erhalten bleiben
+# /lib symlink must be preserved
 if [[ ! -L "$ROOTFS/lib" ]]; then
-  echo "FEHLER: $ROOTFS/lib ist kein Symlink mehr! (Tar hat Symlink ersetzt?)" >&2
+  echo "ERROR: $ROOTFS/lib is no longer a symlink! (Did tar replace the symlink?)" >&2
   exit 1
 fi
-# depmod im chroot (nutzt Ziel-tools/Layout)
+# depmod in chroot (uses target tools/layout)
 arch-chroot "$ROOTFS" /usr/bin/bash -lc "depmod '$KREL'"
 echo "==> depmod OK"
 
 # --- User/SSH/Root ---
-echo "==> Konfiguriere User/SSH"
+echo "==> Configuring user/SSH"
 arch-chroot "$ROOTFS" /usr/bin/bash -lc '
   set -euo pipefail
   # User switch
@@ -225,20 +225,20 @@ arch-chroot "$ROOTFS" /usr/bin/bash -lc '
   else
     useradd -m -G wheel,audio,video,input,storage -s /bin/bash switch
   fi
-  # sudo für wheel aktivieren
+  # Enable sudo for wheel
   if [ -f /etc/sudoers ]; then
     sed -i "s/^# %wheel ALL=(ALL:ALL) ALL/%wheel ALL=(ALL:ALL) ALL/" /etc/sudoers
   fi
-  # alarm entfernen
+  # Remove alarm
   if id alarm >/dev/null 2>&1; then
     userdel -r alarm || userdel alarm || true
   fi
-  # root sperren
+  # Lock root
   passwd -l root || true
-  # SSH: Root-Login aus
+  # SSH: disable root login
   mkdir -p /etc/ssh/sshd_config.d
   printf "PermitRootLogin no\nPasswordAuthentication yes\n" > /etc/ssh/sshd_config.d/10-switch-arch.conf
-  # SwitchyOS identity: eigene /etc/os-release (Symlink vorher entfernen) + Hostname
+  # SwitchyOS identity: own /etc/os-release (remove symlink first) + hostname
   if [ -L /etc/os-release ]; then
     rm -f /etc/os-release
   fi
@@ -251,16 +251,16 @@ arch-chroot "$ROOTFS" /usr/bin/bash -lc '
   systemctl enable NetworkManager sshd systemd-resolved || true
 '
 
-echo "==> Passwort für Benutzer 'switch' setzen (interaktiv):"
+echo "==> Set password for user 'switch' (interactive):"
 arch-chroot "$ROOTFS" /usr/bin/passwd switch
 
-# --- resolv.conf: arch-chroot hat bind-mount genutzt; für Zielsystem systemd-resolved-Symlink setzen ---
+# --- resolv.conf: arch-chroot used a bind-mount; set systemd-resolved symlink for target system ---
 rm -f "$ROOTFS/etc/resolv.conf"
 ln -sf /run/systemd/resolve/resolv.conf "$ROOTFS/etc/resolv.conf"
 
-# --- LSE/Smoke-Test (QEMU_CPU=cortex-a57) ---
-# Direkt via qemu-aarch64-static (kein arch-chroot-Mount/umount nötig für Versionschecks).
-echo "==> LSE/Smoke-Test mit QEMU_CPU=cortex-a57"
+# --- LSE/smoke test (QEMU_CPU=cortex-a57) ---
+# Directly via qemu-aarch64-static (no arch-chroot mount/umount needed for version checks).
+echo "==> LSE/smoke test with QEMU_CPU=cortex-a57"
 echo "== bash =="
 QEMU_CPU=cortex-a57 qemu-aarch64-static -L "$ROOTFS" "$ROOTFS/usr/bin/bash" --version | sed -n '1p'
 echo "== pacman =="
@@ -270,7 +270,7 @@ QEMU_CPU=cortex-a57 qemu-aarch64-static -L "$ROOTFS" "$ROOTFS/usr/lib/systemd/sy
 echo "== NetworkManager =="
 QEMU_CPU=cortex-a57 qemu-aarch64-static -L "$ROOTFS" "$ROOTFS/usr/bin/NetworkManager" --version | sed -n '1p'
 
-echo "== LSE static test (muss SIGILL sein unter cortex-a57) =="
+echo "== LSE static test (must be SIGILL under cortex-a57) =="
 TMPTEST="$(mktemp -d)"
 cat > "$TMPTEST/lse.c" << 'C'
 #include <stdio.h>
@@ -281,14 +281,14 @@ set +e
 QEMU_CPU=cortex-a57 qemu-aarch64-static "$TMPTEST/lse" >/dev/null 2>&1
 LSE_RC=$?
 set -e
-echo "lse_exit=$LSE_RC (erwartet 132/SIGILL)"
+echo "lse_exit=$LSE_RC (expected 132/SIGILL)"
 rm -rf "$TMPTEST"
 if [[ "$LSE_RC" != "132" ]]; then
-  echo "WARNUNG: Erwarteter SIGILL(132) für ARMv8.1-LSE-Test unter cortex-a57 nicht gesehen (rc=$LSE_RC)." >&2
+  echo "WARNING: Expected SIGILL(132) for ARMv8.1 LSE test under cortex-a57 not seen (rc=$LSE_RC)." >&2
 fi
 
-# --- Caps/ACLs im Rootfs prüfen (Dokumentation) ---
-echo "==> Caps/ACLs im Rootfs (nach Extraktion/Paketoperationen)"
+# --- Check caps/ACLs in rootfs (documentation) ---
+echo "==> Caps/ACLs in rootfs (after extraction/package operations)"
 getcap "$ROOTFS/usr/bin/newuidmap" "$ROOTFS/usr/bin/newgidmap" 2>&1 || true
 getfattr -n security.capability -e hex "$ROOTFS/usr/bin/newuidmap" 2>&1 | sed -n '1,10p' || true
 getfattr -n security.capability -e hex "$ROOTFS/usr/bin/newgidmap" 2>&1 | sed -n '1,10p' || true
@@ -296,15 +296,15 @@ getfattr -d -m- "$ROOTFS/var/log/journal" 2>&1 | sed -n '1,10p' || true
 getfattr -d -m- "$ROOTFS/var/lib/tpm2-tss/system/keystore" 2>&1 | sed -n '1,10p' || true
 ls -la "$ROOTFS/usr/bin/unix_chkpwd" 2>&1 | sed -n '1,5p' || true
 
-# --- Cleanup (arch-chroot hat eigene Mounts; sicherstellen dass nichts bleibt) ---
-echo "==> Cleanup chroot-Mounts"
+# --- Cleanup (arch-chroot has its own mounts; make sure none remain) ---
+echo "==> Cleaning up chroot mounts"
 arch-chroot "$ROOTFS" /usr/bin/bash -lc 'gpgconf --homedir /etc/pacman.d/gnupg --kill all 2>/dev/null || true; killall -q gpg-agent dirmngr keyboxd 2>/dev/null || true' || true
 unmount_under "$ROOTFS" || true
-# Falls Rootfs selbst als bind-mount aktiv ist, sauber aushängen
+# If rootfs itself is still an active bind-mount, unmount cleanly
 if mountpoint -q "$ROOTFS"; then
   umount "$ROOTFS" || umount -l "$ROOTFS" || true
 fi
 rm -f "$ROOTFS/usr/bin/qemu-aarch64-static"
 
-echo "==> Rootfs fertig: $ROOTFS"
-echo "    (Keine Blockgeräte angefasst. Nächster Schritt: sudo bash scripts/build-image.sh)"
+echo "==> Rootfs ready: $ROOTFS"
+echo "    (No block devices touched. Next step: sudo bash scripts/build-image.sh)"

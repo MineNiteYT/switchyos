@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Baut linux-nx Kernel für Nintendo Switch V1 (Erista/tegra210-odin).
-# Keine Installation, keine Device-Writes. Output nach out/kernel/.
+# Build linux-nx kernel for Nintendo Switch V1 (Erista/tegra210-odin).
+# No installation, no device writes. Output under out/kernel/.
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORK="${WORK:-$ROOT/build/kernel}"
 OUT="${OUT:-$ROOT/out/kernel}"
 JOBS="${JOBS:-$(nproc)}"
 
-# Gepinnt (verifiziert 2026-12-23, siehe docs/research.md / docs/boot.md)
+# Pinned (verified 2026-12-23, see docs/research.md / docs/boot.md)
 KERNEL_REPO="https://gitlab.com/l4t-community/kernel/linux-nx.git"
 KERNEL_COMMIT="07e0c419b9f53fd74c82cf918dab939e45484f73" # nx/v7.4
 KERNEL_BRANCH="nx/v7.4"
@@ -17,9 +17,9 @@ PATCH_REPO="https://github.com/JumpLink/linux-nx.git"
 PATCH_COMMIT="95b2e311b03c361c064c0d557e4f60a7405d20eb" # nx-7.4
 PATCH_BASE_EXPECTED="07e0c419b9f53fd74c82cf918dab939e45484f73"
 
-# Patches: nur Boot/Display/USB/SD/WLAN/Input (+ begründete Stabilität). Siehe docs/boot.md.
-# 0006 ist Debug-only, aber 0007 hängt kontextuell davon ab; wir übernehmen 0006+0007 zusammen
-# als minimalen, funktional nötigen DSI-Fix-Stack (0007 behebt Host-Trigger-Stall auf T210).
+# Patches: boot/display/USB/SD/WLAN/input only (+ justified stability fixes). See docs/boot.md.
+# 0006 is debug-only, but 0007 depends on it for context; we take 0006+0007 together
+# as a minimal, functionally required DSI fix stack (0007 fixes a host-trigger stall on T210).
 SELECTED_PATCHES=(
   0001-watchdog-tegra-bind-the-tegra210-timer.patch
   0002-soc-tegra-r2p-strip-the-newline-before-the-length-check.patch
@@ -36,9 +36,9 @@ SELECTED_PATCHES=(
   0015-input-joycon-serdev-expose-the-bluetooth-pairing.patch
   0016-arm64-defconfig-nintendo-switch-enable-hid-nintendo.patch
 )
-# Nicht übernommen als alleinstehend: 0006 ist Debug-only, wird aber als kontextuelle
-# Voraussetzung für 0007 (Host-Trigger-Clear-Fix, funktional nötig auf T210) mit übernommen.
-# Nicht übernommen: 0010 (nouveau PMU debug), 0011 (GPU/Phase 4).
+# Not taken standalone: 0006 is debug-only, but is included as a contextual
+# prerequisite for 0007 (host-trigger clear fix, functionally required on T210).
+# Not taken: 0010 (nouveau PMU debug), 0011 (GPU/Phase 4).
 
 export ARCH=arm64
 export CROSS_COMPILE="${CROSS_COMPILE:-aarch64-linux-gnu-}"
@@ -64,11 +64,11 @@ git -C "$WORK/patches-src" cat-file -e "${PATCH_COMMIT}^{commit}" 2>/dev/null ||
 git -C "$WORK/patches-src" checkout -q --force --detach "$PATCH_COMMIT"
 BASE_LINE="$(tr -d '\r' < "$WORK/patches-src/BASE")"
 echo "Patch BASE: $BASE_LINE"
-echo "$BASE_LINE" | grep -q "$PATCH_BASE_EXPECTED" || { echo "BASE passt nicht zu erwartetem Commit"; exit 1; }
+echo "$BASE_LINE" | grep -q "$PATCH_BASE_EXPECTED" || { echo "BASE does not match expected commit"; exit 1; }
 
 for p in "${SELECTED_PATCHES[@]}"; do
   f="$WORK/patches-src/patches/$p"
-  test -f "$f" || { echo "Patch fehlt: $p"; exit 1; }
+  test -f "$f" || { echo "Patch missing: $p"; exit 1; }
   git -C "$WORK/linux-nx" apply --check "$f"
   git -C "$WORK/linux-nx" apply "$f"
   echo "applied: $p"
@@ -76,10 +76,10 @@ done
 
 cd "$WORK/linux-nx"
 make nintendo_switch_defconfig
-# JumpLink build.sh setzt GPIO_SHARED_PROXY=y (benötigt für Backlight/DC-Kette). Belegt durch JumpLink build.sh.
+# JumpLink build.sh sets GPIO_SHARED_PROXY=y (needed for backlight/DC chain). Evidenced by JumpLink build.sh.
 ./scripts/config --file .config -e GPIO_SHARED_PROXY
 make olddefconfig
-grep -q '^CONFIG_GPIO_SHARED_PROXY=y$' .config || { echo "CONFIG_GPIO_SHARED_PROXY nicht gesetzt"; exit 1; }
+grep -q '^CONFIG_GPIO_SHARED_PROXY=y$' .config || { echo "CONFIG_GPIO_SHARED_PROXY not set"; exit 1; }
 
 make -j"$JOBS" Image dtbs modules
 make -j"$JOBS" modules_install INSTALL_MOD_PATH="$WORK/modules"
@@ -95,4 +95,4 @@ tar -C "$WORK/modules" --owner=0 --group=0 --numeric-owner --sort=name -cf "$OUT
   sha256sum Image tegra210-odin.dtb config "modules-${KREL}.tar" > SHA256SUMS
 )
 printf 'KERNEL_RELEASE=%s\nKERNEL_COMMIT=%s\nPATCH_COMMIT=%s\n' "$KREL" "$KERNEL_COMMIT" "$PATCH_COMMIT" > "$OUT/BUILDINFO"
-echo "Fertig: $OUT"
+echo "Done: $OUT"
