@@ -24,3 +24,6 @@ Project rules for this repository (SwitchyOS, codename open).
 - Keep changes small and traceable.
 - Put sources in `docs/`; build scripts must be verifiable and idempotent.
 - Write all Markdown documentation in English.
+- The remote `origin` is already set up. After each finished task, commit with an English message and run `git push origin main`.
+- Before committing, check `git status`. Never commit binaries, images, logs, firmware, passwords, or Wi-Fi credentials.
+- Never force-push, rewrite history, change repository visibility, or edit git config. If a push fails, stop and report the error.
