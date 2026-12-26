@@ -238,6 +238,16 @@ arch-chroot "$ROOTFS" /usr/bin/bash -lc '
   # SSH: Root-Login aus
   mkdir -p /etc/ssh/sshd_config.d
   printf "PermitRootLogin no\nPasswordAuthentication yes\n" > /etc/ssh/sshd_config.d/10-switch-arch.conf
+  # SwitchyOS identity: eigene /etc/os-release (Symlink vorher entfernen) + Hostname
+  if [ -L /etc/os-release ]; then
+    rm -f /etc/os-release
+  fi
+  printf "%s\n" \
+    "NAME=\"SwitchyOS\"" \
+    "PRETTY_NAME=\"SwitchyOS\"" \
+    "ID=switchyos" \
+    "ID_LIKE=\"arch archarm\"" > /etc/os-release
+  printf "switchy\n" > /etc/hostname
   systemctl enable NetworkManager sshd systemd-resolved || true
 '
 

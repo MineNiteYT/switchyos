@@ -1,25 +1,26 @@
 # AGENTS.md
 
-Projektregeln für dieses Repo (Switch Arch Distro, Codename offen).
+Project rules for this repository (SwitchyOS, codename open).
 
-## Harte Regeln
-- Niemals auf Blockgeräte schreiben (`dd`, `mkfs`, `parted`, `wipefs`, `sgdisk` etc.). Nur Image-Dateien unter `dist/` oder explizit benannten Dateien bauen.
-- Niemals eMMC/NAND der Switch anfassen.
-- Keine proprietäre Firmware ins Repo committen. Firmware nur als lokal vom Nutzer beizusteuernde Datei oder als zur Laufzeit legal beziehbares Artefakt dokumentieren.
-- Nichts erfinden: jede URL, jeder Commit, jede Config-Option wird geprüft. Ungeprüftes als `UNGEPRÜFT` markieren und nicht als Tatsache ausgeben.
-- Als belegt gilt eine Fremddatei, wenn Release-URL, Tag und selbst berechnete SHA256 dokumentiert sind. Gibt der Anbieter eine Prüfsumme an, muss sie übereinstimmen.
-- Offene Punkte, die erst ein Hardwaretest klären kann, blockieren den Build nicht, sondern werden als `UNGEPRÜFT` notiert.
-- Eine Phase nach der anderen. Am Ende jeder Phase: kurzer Bericht, offene Risiken, manueller Testschritt, dann stoppen.
+## Hard rules
+- Never write to block devices (`dd`, `mkfs`, `parted`, `wipefs`, `sgdisk`, etc.). Only build image files under `dist/` or explicitly named files.
+- Never touch the Switch eMMC/NAND.
+- Never commit proprietary firmware to the repository. Document firmware only as a locally user-supplied file or as an artifact legally retrievable at runtime.
+- Never invent anything: every URL, commit, and config option must be verified. Mark unverified items as `UNVERIFIED` and never present them as facts.
+- A third-party file counts as documented when the release URL, tag, and self-computed SHA256 are recorded. If the provider supplies a checksum, it must match.
+- Open items that can only be settled by a hardware test do not block the build; record them as `UNVERIFIED`.
+- One phase at a time. At the end of each phase: short report, open risks, manual test step, then stop.
 
-## Technischer Rahmen
-- Zielgerät: Nintendo Switch V1 (Erista, Tegra X1 / ODNX02-A2, 4x Cortex-A57, ARMv8.0-A, 4 GB RAM shared)
-- Boot: Hekate (L4T) von SD-Karte
-- Kernel: linux-nx 7.x (l4t-community), nicht L4T 4.9
-- Userspace: Arch Linux ARM aarch64. Keine ARMv8.1+/LSE-Annahmen ohne Verifikation auf A57.
-- Build-Host: x86_64 (CachyOS)
-- Desktop (Vorschlag): KDE Plasma
+## Technical scope
+- Target device: Nintendo Switch V1 (Erista, Tegra X1 / ODNX02-A2, 4x Cortex-A57, ARMv8.0-A, 4 GB shared RAM)
+- Boot: Hekate (L4T) from SD card
+- Kernel: linux-nx 7.x (l4t-community), not L4T 4.9
+- Userspace: Arch Linux ARM aarch64. No ARMv8.1+/LSE assumptions without verification on A57.
+- Build host: x86_64 (CachyOS)
+- Desktop (proposal): KDE Plasma
 
-## Arbeitsweise
-- Vor destruktiven/irreversiblen Aktionen stoppen und nachfragen.
-- Änderungen klein und nachvollziehbar halten.
-- Quellen in `docs/` ablegen; Build-Skripte sollen prüfbar und idempotent sein.
+## Workflow
+- Stop and ask before destructive or irreversible actions.
+- Keep changes small and traceable.
+- Put sources in `docs/`; build scripts must be verifiable and idempotent.
+- Write all Markdown documentation in English.
