@@ -185,7 +185,7 @@ echo "==> Manifest + SHA256"
 ) > "$OUT/SHA256SUMS"
 
 cat > "$OUT/MANIFEST.txt" << EOF
-Switch Arch Linux (Erista) - Phase 2 build output
+SwitchyOS (Erista) - Phase 2 build output
 Generated: $(date -u +%Y-%m-%dT%H:%M:%SZ)
 Kernel commit: $(grep '^KERNEL_COMMIT=' "$KINFO" | cut -d= -f2-)
 Kernel release: $KREL

@@ -1,4 +1,4 @@
-# Switch Arch Linux (Erista/tegra210-odin) - minimal boot script
+# SwitchyOS (Erista/tegra210-odin) - minimal boot script
 # Build: mkimage -A arm64 -T script -C gzip -O linux -d boot/boot.cmd out/boot/boot.scr
 #
 # Template: Armada boot.scr (armada-switch-sd-files.zip, release switch-2026.12.08)
@@ -31,7 +31,7 @@ setenv initaddr 0x92000000
 setenv fdtrload 0xA8000000
 setenv fdtraddr 0x8d000000
 
-echo "== Switch Arch boot =="
+echo "== SwitchyOS boot =="
 echo "devnum=${devnum} part=${distro_bootpart} boot_dir=${boot_dir} sku=${sku} id=${id}"
 
 # Load kernel/initramfs/DTIMG (FAT32 boot partition)

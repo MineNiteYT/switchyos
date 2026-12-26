@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Host check for Switch-Arch-Distro builds.
+# Host check for SwitchyOS builds.
 # Only checks; installs nothing; writes nothing to block devices.
 
 ok() { printf '[OK]    %s\n' "$*"; }

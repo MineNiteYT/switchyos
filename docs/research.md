@@ -81,9 +81,9 @@ Sources: Switchroot Wiki (https://wiki.switchroot.org/wiki/linux, https://wiki.s
 5. Linux boots, initramfs mounts the rootfs (by label/UUID/partition) and switches into the system.
 
 ### Hekate INI (Switchroot Wiki / alarm-tegra-x1 examples)
-Minimal example (source: switchroot wiki / alarm-tegra-x1 BOOTSTACK_PLAN):
+Minimal example (adapted from switchroot wiki / alarm-tegra-x1 BOOTSTACK_PLAN):
 ```ini
-[Switch Arch]
+[SwitchyOS]
 l4t=1
 boot_prefixes=/switchroot/arch/
 id=SWR-ARCH

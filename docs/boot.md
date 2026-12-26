@@ -1,7 +1,7 @@
 # Bootchain / Boot Artifacts (SwitchyOS, Phase 2)
 
 Target device: Nintendo Switch V1 (Erista, T210, `tegra210-odin`), Hekate/L4T from SD card.
-Boot on real V1 hardware: **confirmed** (2026-12-26, after adding `bootloader/sys/libsys_minerva.bso` and `bootloader/sys/l4t/*` from Hekate v6.5.6). Login prompt / display rendering and peripherals: **UNVERIFIED** (manual test pending).
+Boot to login prompt and USB keyboard input on real V1 hardware: **confirmed** (2026-12-26, after adding `bootloader/sys/libsys_minerva.bso` and `bootloader/sys/l4t/*` from Hekate v6.5.6). `/usr/lib/firmware/nvidia/tegra210/xusb.bin` must be included in the initramfs for USB keyboard support (`FILES` in `boot/mkinitcpio.conf`). Other peripherals: **UNVERIFIED**.
 
 ## Target chain
 hekate (`l4t=1`, `bootloader/sys/libsys_minerva.bso` + `bootloader/sys/l4t/*`)
@@ -80,6 +80,7 @@ Reference: https://github.com/JumpLink/linux-nx, branch `nx-7.4`, head `95b2e311
 Applied: `0001,0002,0003,0004,0005,0006+0007,0008,0009,0012,0013,0014,0015,0016`.
 Excluded: `0010,0011` (GPU debug / Phase 4). `0006` is debug-only but required context for functional `0007` (DSI host-trigger clear).
 
-## Open hardware items (UNVERIFIED)
-V1/Erista display/panel/DSI (login visible?), Ext4 caps/ACLs in the final image, BCM4356 WLAN/BT firmware (`brcmfmac4356-pcie`, `BCM4356A3.hcd`), LSE behavior of final installed packages, suspend/resume, JumpLink `0011` (GPU) deferred.
-Confirmed: Hekate v6.5.6 (Minerva/L4T sys modules) + Armada `bl31.bin`/`bl33.bin` with our `boot.scr`/`uImage`/`initramfs`/`nx-plat.dtimg` and ext4 rootfs `LABEL=SWR-ARCH` boots on real V1 hardware.
+## Verified and open hardware items
+Confirmed on real V1 hardware: Hekate v6.5.6 (Minerva/L4T sys modules) + Armada `bl31.bin`/`bl33.bin` with our `boot.scr`/`uImage`/`initramfs`/`nx-plat.dtimg` and ext4 rootfs `LABEL=SWR-ARCH` boots to the login prompt; USB keyboard input works when `xusb.bin` is in the initramfs.
+
+Open (UNVERIFIED): Ext4 caps/ACLs in the final image, BCM4356 WLAN/BT firmware (see `docs/wifi.md`), LSE behavior of final installed packages, suspend/resume, JumpLink `0011` (GPU) deferred, other peripherals.
