@@ -29,11 +29,13 @@ rootfs build including all current additions) remain **UNVERIFIED**. See
   `/switchroot/arch/` and `nouveau.modeset=0`; `[SwitchyOS GPU test]` uses an
   isolated `/switchroot/arch-gpu/` directory.
 - Desktop: XFCE + LightDM (`lightdm-gtk-greeter`), `fastfetch` with system-wide
-  config `/etc/xdg/fastfetch/config.jsonc` using `logo.type = "chafa"` and
-  `chafa`/`imagemagick` to render `SwitchyOS Tux.png`
-  (SHA-256 `0ebac020b2d315357fc2dc9b7c4c1534be1a9b0e8255b58c34fdb0fbacbbc30d`).
-  The same logo is the LightDM greeter background at
-  `/usr/share/pixmaps/SwitchyOS-Tux.png`.
+  config `/etc/xdg/fastfetch/config.jsonc` showing the pre-rendered monochrome
+  ASCII art `config/fastfetch/SwitchyOS-logo.txt` (`logo.type = "file-raw"`,
+  SHA-256 `dc15a244780d19ce0da8aee594b102e9c2b63924fdad2e371290f28013d5ec5f`);
+  `chafa` and `imagemagick` are also installed for regenerating the ASCII art.
+  The original `SwitchyOS Tux.png`
+  (SHA-256 `0ebac020b2d315357fc2dc9b7c4c1534be1a9b0e8255b58c34fdb0fbacbbc30d`)
+  is the LightDM greeter background at `/usr/share/pixmaps/SwitchyOS-Tux.png`.
 - Wi-Fi/BT firmware: verified BCM4356A3 files are downloaded by
   `scripts/fetch-wifi-firmware.sh` into gitignored `downloads/wifi/` and installed
   by `scripts/build-rootfs.sh` under their board-specific names. **No proprietary

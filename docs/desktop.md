@@ -38,27 +38,34 @@ desktop packages is still **UNVERIFIED**.
   on V1 is **UNVERIFIED**.
 
 ## `fastfetch`
-Packages `fastfetch`, `chafa` (needed for `logo.type = "chafa"` via `libchafa`)
-and `imagemagick` are installed. System-wide config is
-`/etc/xdg/fastfetch/config.jsonc` (source: `config/fastfetch/config.jsonc`),
-verified against fastfetch upstream `src/common/impl/FFPlatform_unix.c`
-(`getConfigDirs` adds `FASTFETCH_TARGET_DIR_ETC "/xdg/"`, i.e. `/etc/xdg/`,
-before `FASTFETCH_TARGET_DIR_ETC "/"`), `src/fastfetch.c`
-(`--list-config-paths`) and `doc/json_schema.json` (`logo.type: "chafa"`,
-`logo.source`, `logo.width`, `logo.padding`). A user config in
-`~/.config/fastfetch/config.jsonc` takes precedence over the system-wide one.
-The config sets:
+Packages `fastfetch`, `chafa` and `imagemagick` are installed (the latter two for
+regenerating ASCII art from the PNG, not needed by the active config).
+System-wide config is `/etc/xdg/fastfetch/config.jsonc` (source:
+`config/fastfetch/config.jsonc`), verified against fastfetch upstream
+`src/common/impl/FFPlatform_unix.c` (`getConfigDirs` adds
+`FASTFETCH_TARGET_DIR_ETC "/xdg/"`, i.e. `/etc/xdg/`, before
+`FASTFETCH_TARGET_DIR_ETC "/"`), `src/fastfetch.c` (`--list-config-paths`),
+`src/logo/logo.c` (`FF_LOGO_TYPE_FILE_RAW` calls `logoPrintFileIfExists(false, false)`,
+i.e. prints the file verbatim without color-code replacement) and
+`doc/json_schema.json` (`logo.type`, `logo.source`, `logo.padding`). A user config
+in `~/.config/fastfetch/config.jsonc` takes precedence over the system-wide one.
+
+The active config uses the pre-rendered monochrome ASCII art version of the
+SwitchyOS logo instead of live chafa rendering:
 
 ```jsonc
 "logo": {
-  "type": "chafa",
-  "source": "/usr/share/pixmaps/SwitchyOS-Tux.png",
-  "width": 36,
+  "type": "file-raw",
+  "source": "/usr/share/switchyos/SwitchyOS-logo.txt",
   "padding": { "right": 2 }
 }
 ```
 
-Actual terminal rendering of the logo on V1 is **UNVERIFIED**.
+Source file: `config/fastfetch/SwitchyOS-logo.txt` (150x75 ASCII, 11325 bytes,
+SHA-256 `dc15a244780d19ce0da8aee594b102e9c2b63924fdad2e371290f28013d5ec5f`),
+installed with a SHA-256 check in `scripts/build-rootfs.sh`.
+Actual terminal rendering of the logo on V1 (including fit of the 150x75 art in
+the Switch terminal) is **UNVERIFIED**.
 
 ## Rendering note
 "Software rendering" is expected while nouveau is disabled via
