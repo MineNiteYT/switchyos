@@ -11,6 +11,11 @@ Verified on real V1 hardware (2026-12-26, after adding `bootloader/sys/libsys_mi
 - Battery gauge
 - Charging
 
+Additionally verified on real V1 (2026-12-27): Bluetooth patchram loads
+(build `0112`) and boot works with `nouveau.modeset=0` — i.e. the
+`boot/mkinitcpio.conf` + `boot/boot.cmd` configuration is the working baseline.
+Bluetooth end-to-end pairing/function remains **UNVERIFIED**.
+
 Other peripherals/items not listed above: **UNVERIFIED**.
 
 Current initramfs status (2026-12-27): `boot/mkinitcpio.conf` includes only
@@ -84,6 +89,28 @@ Initramfs-only rebuild (no rootfs image rebuild): `sudo bash scripts/rebuild-ini
 After editing `boot/boot.cmd`, regenerate the boot script (and its checksum) with:
 `sudo mkimage -A arm64 -T script -C gzip -O linux -d boot/boot.cmd out/boot/boot.scr`.
 
+## Isolated GPU-test hekate entry (does not touch the working entry)
+`boot/hekate-ipl-arch.ini` defines two entries:
+- `[SwitchyOS]` — `boot_prefixes=/switchroot/arch/`, unchanged working setup.
+- `[SwitchyOS GPU test]` — `boot_prefixes=/switchroot/arch-gpu/`, same rootfs
+  (`id=SWR-ARCH`), separate boot directory with its own `boot.scr` and initramfs.
+
+Hekate's `_l4t_set_config()` puts `boot_prefixes` into the BL33 environment;
+U-Boot's `scan_dev_for_boot` loops `for prefix in ${boot_prefixes}` and loads
+`${prefix}boot.scr`, so each entry loads its own script and boot files from its
+own directory while sharing the `SWR-ARCH` ext4 rootfs.
+
+- `boot/boot-gpu.cmd` -> `out/boot-gpu/boot.scr`: identical to `boot/boot.cmd`
+  except `nouveau.modeset=0` is omitted (nouveau enabled) and `loglevel=8` is
+  used to maximise ramoops/pstore console capture.
+- `boot/mkinitcpio-gpu.conf` + `sudo bash scripts/rebuild-initramfs.sh --gpu`
+  -> `out/boot-gpu/initramfs`: GPU-test initramfs with all 15 Armada GM20B
+  files, leaving the working `out/boot/initramfs` untouched.
+- `scripts/build-image.sh` generates `out/boot-gpu/` with `boot.scr`, `bl31.bin`,
+  `bl33.bin`, `uImage` and `nx-plat.dtimg`; copy it to SD FAT32 as
+  `/switchroot/arch-gpu/` and merge `boot/hekate-ipl-arch.ini` into
+  `bootloader/hekate_ipl.ini`.
+
 ## GPU / nouveau (deferred, Phase 4)
 `out/kernel/config` has `CONFIG_DRM_NOUVEAU=y` and `CONFIG_NOUVEAU_PLATFORM_DRIVER=y`,
 so nouveau is **built into the kernel**; a `modprobe` blacklist (or `modprobe.blacklist=`)
@@ -95,6 +122,62 @@ so no GM20B firmware is requested from either the initramfs or the rootfs.
 GM20B files stay in `build/rootfs/usr/lib/firmware/nvidia/gm20b/` for later
 Phase 4 work, but are excluded from `boot/mkinitcpio.conf`. JumpLink `0011`
 (GPU) remains deferred.
+
+### Investigation of the GM20B hang (2026-12-27, no kernel rebuild yet)
+- **JumpLink `0010` (`drm/nouveau: pmu/gm20b: log the falcon state on HALT`)**
+  is debug-only: it adds `nvkm_warn`/`nvkm_error` register dumps when the GM20B
+  PMU RTOS starts or raises HALT (reported by JumpLink as ~1 cold boot in 5).
+  It cannot by itself cause or fix the hang, but it is the right diagnostic if
+  the PMU is implicated.
+- **JumpLink `0011` (`pmu/gm20b: pass the PMU clock rate to the RTOS`)** sets
+  `args.freq_hz = clk_get_rate(...clk_pwr)` (204 MHz; nouveau currently leaves it
+  at 0). Its commit message calls it only "a candidate for the intermittent PMU
+  HALT", so it is a plausible contributing factor, not a proven cause of our
+  deterministic hang.
+- **Armada** (`devices/nintendo-switch/`, branch `nintendo-switch`) uses the
+  same `linux-nx` baseline (`07e0c419b`) plus 21 patches, including a set of
+  GM20B/nouveau fixes absent from our build: `0010-soc-tegra-pmc-Add-a-helper-to-set-the-GPU-clamp`,
+  `0011-drm-nouveau-gk20a_devfreq-take-a-pointer-in-the-gk20.patch`,
+  `0012..0014`, `0015-drm-nouveau-pmu-gm20b-wait-for-the-PMU-to-finish-set.patch`
+  (fixes an intermittent dead GPU / `RUNLIST_PENDING` hang by waiting for the
+  PMU to finish writing the WPR region), and `0016` (suspend/resume clamp).
+  Armada's `boot.txt` has **no** `nouveau.modeset` override (nouveau enabled),
+  adds `firmware_class.path=/lib/firmware/`, `access=m2`, `selinux=0`,
+  `brcmfmac.vht_mask=12`, `nvdec_enabled=0` (non-mainline branch),
+  `tegra_fbmem=...@0xf5a00000`, speedo/DFLL/DVFS tweaks, and an optional
+  `armada.debug` bootarg (`debug-addon/`). Armada's `KNOWN-ISSUES.md` states
+  **only the Switch OLED was tested; V1/V2/Lite are untested**.
+- **Armada GPU firmware loading:** `build.sh` installs uncompressed
+  `/usr/lib/firmware/nvidia/gm20b/*` from Fedora's `nvidia-gpu-firmware`, sets
+  `SWITCH_EARLY_FW=$(find .../nvidia/gm20b .../tegra210 .../tegra210b01
+  .../brcm/BCM4356A3.hcd -type f)` and passes it to `dracut --install`, because
+  nouveau, XUSB and Bluetooth are built-in and probe **before** rootfs mount.
+  Our previous initramfs had 14 of those 15 GM20B files: **`gr/sw_method_init.bin`
+  was missing** from both our initramfs and `build/rootfs` (Armada SHA256
+  `6372e2f6f547d7bd086beb066ce46ac379795f95c38eeeedd9e13c7b32515b24`);
+  `drivers/gpu/drm/nouveau/nvkm/engine/gr/gm20b.c` lists it via
+  `MODULE_FIRMWARE` and `gk20a.c` loads it via `gk20a_gr_load_net(...,
+  "sw_method_init", ...)`. All 14 shared GM20B files are byte-identical to
+  Armada's. Whether this missing file, the PMU/WPR race, or a V1-specific
+  difference caused the hang is **UNVERIFIED** until tested with the GPU entry.
+
+### Debugging a hang: ramoops/pstore
+Already enabled in our kernel and DTB (no config change needed):
+- `out/kernel/config`: `CONFIG_PSTORE=y`, `CONFIG_PSTORE_RAM=y`,
+  `CONFIG_PSTORE_CONSOLE=y`, `CONFIG_PSTORE_COMPRESS=y`,
+  `CONFIG_PSTORE_DEFAULT_KMSG_BYTES=10240`.
+- `build/kernel/linux-nx/arch/arm64/boot/dts/nvidia/tegra210-nx.dtsi` (included
+  by `tegra210-odin.dts`): `ramoops@b0000000`,
+  `reg = <0x0 0xb0000000 0x0 0x200000>` (2 MiB), `record-size = <0x40000>`
+  (256 KiB), `console-size = <0x80000>` (512 KiB), `no-map`; confirmed present
+  in the built `.tegra210-odin.dtb.dts.tmp`.
+- `boot/boot-gpu.cmd` sets `loglevel=8` so console messages are captured.
+
+After a GPU-test hang, force-reboot (Power 12 s), boot the normal `[SwitchyOS]`
+entry, then `mount -t pstore pstore /sys/fs/pstore` and read
+`/sys/fs/pstore/console-ramoops-*`. Whether Hekate/ATF/U-Boot preserve
+`0xb0000000` across a forced reboot on V1 is **UNVERIFIED**.
+
 
 `mkimage -l` Armada reference vs. our parameters:
 - `uImage`: `AArch64 Linux Kernel Image (uncompressed)`, `80200000`/`80200000` -> `-A arm64 -T kernel -C none -a 0x80200000 -e 0x80200000`.
@@ -108,7 +191,13 @@ GPG key fingerprint (temporary `GNUPGHOME`, exact match): `68B3537F39A313B3E574D
 SwitchyOS identity is applied in `scripts/build-rootfs.sh`: `/etc/os-release` replaces the ALARM symlink with `NAME="SwitchyOS"`, `PRETTY_NAME="SwitchyOS"`, `ID=switchyos`, `ID_LIKE="arch archarm"`; hostname `switchy`.
 
 ## Kernel baseline / patch selection
-Upstream: https://gitlab.com/l4t-community/kernel/linux-nx.git @ `07e0c419b9f53fd74c82cf918dab939e45484f73` (`nx/v7.4`), release `7.4.0-rc1-g07e0c419b9f5-dirty`, `GPIO_SHARED_PROXY=y`.
+Upstream: https://gitlab.com/l4t-community/kernel/linux-nx.git @ `07e0c419b9f53fd74c82cf918dab939e45484f73` (`nx/v7.4`), release `7.4.0-rc1-g07e0c419b9f5-dirty`.
+
+`scripts/build-kernel.sh` sets `GPIO_SHARED_PROXY=y` and, for the next kernel
+build, `CONFIG_SECURITY_LANDLOCK=y` with `landlock` in `CONFIG_LSM` (the
+defconfig already lists `landlock` in `CONFIG_LSM`, but `CONFIG_SECURITY_LANDLOCK`
+was unset, causing `pacman` on V1 to fail with "Landlock is not supported by the
+kernel"). Not built yet.
 
 Reference: https://github.com/JumpLink/linux-nx, branch `nx-7.4`, head `95b2e311b03c361c064c0d557e4f60a7405d20eb` (BASE matches our baseline).
 
@@ -118,4 +207,4 @@ Excluded: `0010,0011` (GPU debug / Phase 4). `0006` is debug-only but required c
 ## Verified and open hardware items
 Confirmed on real V1 hardware (2026-12-26): Hekate v6.5.6 (Minerva/L4T sys modules) + Armada `bl31.bin`/`bl33.bin` with our `boot.scr`/`uImage`/`initramfs`/`nx-plat.dtimg` and ext4 rootfs `LABEL=SWR-ARCH` boots to the login prompt; USB keyboard input works when `xusb.bin` is in the initramfs; Wi-Fi works; SSH works; automatic fan control works under load; battery gauge works; charging works.
 
-Open (UNVERIFIED): Ext4 caps/ACLs in the final image, LSE behavior of final installed packages, suspend/resume, Bluetooth end-to-end pairing/function (HCD included in initramfs for Bluetooth-only testing; runtime verification still UNVERIFIED), GPU/graphics (nouveau disabled via `nouveau.modeset=0`; GM20B firmware excluded from initramfs due to V1 boot hang; runtime verification UNVERIFIED, Phase 4), JumpLink `0011` deferred, other peripherals not listed as verified.
+Open (UNVERIFIED): Ext4 caps/ACLs in the final image, LSE behavior of final installed packages, Landlock-enabled kernel build (configured in `scripts/build-kernel.sh`, not built yet), suspend/resume, Bluetooth end-to-end pairing/function (patchram build `0112` loads and boot works with `nouveau.modeset=0`; pairing/function still UNVERIFIED), GPU/graphics and `[SwitchyOS GPU test]` / pstore survival across reboot (nouveau disabled via `nouveau.modeset=0` in the working entry; GM20B firmware excluded from its initramfs due to V1 boot hang; Phase 4), JumpLink `0011` deferred, other peripherals not listed as verified.

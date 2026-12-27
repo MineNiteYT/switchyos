@@ -236,6 +236,13 @@ echo "==> Generating boot.scr from boot/boot.cmd"
 mkimage -A arm64 -T script -C gzip -O linux -d "$ROOT/boot/boot.cmd" "$BOOT_OUT/boot.scr"
 cp -v "$ROOT/boot/hekate-ipl-arch.ini" "$BOOT_OUT/hekate-ipl-arch.ini"
 
+echo "==> Generating isolated GPU-test boot directory (out/boot-gpu)"
+GPU_OUT="$OUT/boot-gpu"
+mkdir -p "$GPU_OUT"
+mkimage -A arm64 -T script -C gzip -O linux -d "$ROOT/boot/boot-gpu.cmd" "$GPU_OUT/boot.scr"
+cp -v "$BOOT_OUT/bl31.bin" "$BOOT_OUT/bl33.bin" "$BOOT_OUT/uImage" "$BOOT_OUT/nx-plat.dtimg" "$GPU_OUT/"
+echo "NOTE: run 'sudo bash scripts/rebuild-initramfs.sh --gpu' to create $GPU_OUT/initramfs"
+
 echo "==> Creating rootfs ext4 image (file only in out/)"
 ROOTFS_SIZE_MB=$(du -sm "$ROOTFS" | awk '{print $1}')
 IMAGE_SIZE_MB=$((ROOTFS_SIZE_MB + 1536))
@@ -259,7 +266,7 @@ done
 echo "==> Manifest + SHA256"
 (
   cd "$OUT"
-  find boot -type f -print0 | sort -z | xargs -0 sha256sum
+  find boot boot-gpu -type f -print0 | sort -z | xargs -0 sha256sum
   sha256sum switch-arch-rootfs.ext4
   echo "---"
   sha256sum kernel/Image kernel/tegra210-odin.dtb kernel/modules-*.tar kernel/config
@@ -282,6 +289,10 @@ Boot files (copy to SD FAT32 under /switchroot/arch/):
   boot/nx-plat.dtimg
   boot/boot.scr
   boot/hekate-ipl-arch.ini (merge into hekate_ipl.ini)
+
+Isolated GPU-test boot directory (copy to SD FAT32 under /switchroot/arch-gpu/):
+  boot-gpu/bl31.bin, bl33.bin, uImage, nx-plat.dtimg, boot.scr
+  boot-gpu/initramfs (generate with 'sudo bash scripts/rebuild-initramfs.sh --gpu')
 
 Bootchain provenance: docs/boot.md
 No block devices were written. No eMMC touched.

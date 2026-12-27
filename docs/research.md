@@ -110,6 +110,7 @@ Important keys (wiki): `l4t=1`, `boot_prefixes` (folder with boot artifacts), `i
 ### GPU
 - Nouveau/NVK (Mesa userspace) requires NVIDIA Tegra X1 (GM20B) firmware. On standard Linux this usually comes via `linux-firmware` (`nvidia/tegra210/gm20b/*`). **UNVERIFIED**: exact file list/version for linux-nx 7.x + the Mesa version we choose later.
 - Real V1 hardware (2026-12-27): adding `nvidia/gm20b/*` to the initramfs hung boot (screen stayed on the Hekate image). GM20B files were removed from the initramfs and nouveau disabled via `nouveau.modeset=0` (`CONFIG_DRM_NOUVEAU=y`, built in); GPU work is deferred to Phase 4 (see `docs/boot.md`).
+- Comparison with Armada's initramfs showed our 14 GM20B files are byte-identical, but `gr/sw_method_init.bin` (Armada SHA256 `6372e2f6...`) is missing from our rootfs/initramfs; the kernel's `gm20b.c`/`gk20a.c` request it. JumpLink `0010`/`0011` and Armada's GPU patch stack (`0010`..`0016`) are analysed in `docs/boot.md`.
 - No proprietary firmware in the repo. Package source: `linux-firmware` (Arch Linux ARM extra) or provided manually by the user.
 
 ### WLAN / Bluetooth (Erista V1)
@@ -132,6 +133,7 @@ Sources: https://archlinuxarm.org/packages/aarch64/linux-aarch64 (retrieved 2026
   - For Phase 2, boot minimally and check early for SIGILL/illegal instruction.
   - For critical packages/kernel, build with `-march=armv8-a+crc+crypto -mtune=cortex-a57`.
   - Possible alternatives/strategies (UNVERIFIED/to evaluate): own repo with rebuilt packages; ArchPOWER only if it offers aarch64/ARMv8.0-compatible builds (ArchPOWER is primarily PPC, so likely unsuitable); Chimera/Void are different ABIs/ecosystems. **Preferred plan:** ALARM as base + targeted rebuilds/blacklist for LSE-problematic packages.
+  - pacman on V1 additionally fails with "Landlock is not supported by the kernel": `nintendo_switch_defconfig` leaves `CONFIG_SECURITY_LANDLOCK` unset even though `CONFIG_LSM` lists `landlock`. `scripts/build-kernel.sh` now enables `CONFIG_SECURITY_LANDLOCK=y` and verifies `landlock` in `CONFIG_LSM` for the next build (not built yet).
 
 ## 6) Build host / tooling (for later)
 

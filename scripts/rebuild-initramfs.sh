@@ -6,8 +6,10 @@ set -euo pipefail
 # uses arch-chroot/bind mounts.
 #
 # What it does:
-#   - regenerates out/boot/initramfs from build/rootfs + boot/mkinitcpio.conf
-#   - updates out/SHA256SUMS entries for boot/initramfs (if present)
+#   - default: regenerates out/boot/initramfs from build/rootfs + boot/mkinitcpio.conf
+#   - --gpu: regenerates out/boot-gpu/initramfs from boot/mkinitcpio-gpu.conf
+#     (isolated GPU-test entry; leaves the working out/boot/initramfs untouched)
+#   - updates the corresponding out/SHA256SUMS entry (if present)
 #
 # What it does NOT do:
 #   - does NOT rebuild the kernel
@@ -17,10 +19,10 @@ set -euo pipefail
 #
 # Usage:
 #   sudo bash scripts/rebuild-initramfs.sh
+#   sudo bash scripts/rebuild-initramfs.sh --gpu
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT="$ROOT/out"
-BOOT_OUT="$OUT/boot"
 BUILD="$ROOT/build"
 ROOTFS="$BUILD/rootfs"
 KDIR="$OUT/kernel"
@@ -51,7 +53,47 @@ for c in arch-chroot mkimage lsinitcpio file sha256sum findmnt mountpoint awk se
 KREL="$(grep '^KERNEL_RELEASE=' "$KINFO" | cut -d= -f2-)"
 [[ -n "$KREL" ]] || die "Could not read KERNEL_RELEASE from $KINFO"
 [[ -d "$ROOTFS" ]] || die "Missing: $ROOTFS (run sudo scripts/build-rootfs.sh)"
-[[ -f "$ROOT/boot/mkinitcpio.conf" ]] || die "Missing: $ROOT/boot/mkinitcpio.conf"
+BASE_FW=(
+  usr/lib/firmware/nvidia/tegra210/xusb.bin
+  usr/lib/firmware/brcm/BCM4356A3.nintendo,icosa.hcd
+)
+GPU_FW=(
+  usr/lib/firmware/nvidia/gm20b/acr/bl.bin
+  usr/lib/firmware/nvidia/gm20b/acr/ucode_load.bin
+  usr/lib/firmware/nvidia/gm20b/gr/fecs_bl.bin
+  usr/lib/firmware/nvidia/gm20b/gr/fecs_data.bin
+  usr/lib/firmware/nvidia/gm20b/gr/fecs_inst.bin
+  usr/lib/firmware/nvidia/gm20b/gr/fecs_sig.bin
+  usr/lib/firmware/nvidia/gm20b/gr/gpccs_data.bin
+  usr/lib/firmware/nvidia/gm20b/gr/gpccs_inst.bin
+  usr/lib/firmware/nvidia/gm20b/gr/sw_bundle_init.bin
+  usr/lib/firmware/nvidia/gm20b/gr/sw_ctx.bin
+  usr/lib/firmware/nvidia/gm20b/gr/sw_method_init.bin
+  usr/lib/firmware/nvidia/gm20b/gr/sw_nonctx.bin
+  usr/lib/firmware/nvidia/gm20b/pmu/desc.bin
+  usr/lib/firmware/nvidia/gm20b/pmu/image.bin
+  usr/lib/firmware/nvidia/gm20b/pmu/sig.bin
+)
+
+MODE="${1:-normal}"
+case "$MODE" in
+  normal)
+    MKINITCPIOCONF="$ROOT/boot/mkinitcpio.conf"
+    BOOT_OUT="$OUT/boot"
+    SUMS_KEY="boot/initramfs"
+    EXTRA_FW=()
+    ;;
+  --gpu)
+    MKINITCPIOCONF="$ROOT/boot/mkinitcpio-gpu.conf"
+    BOOT_OUT="$OUT/boot-gpu"
+    SUMS_KEY="boot-gpu/initramfs"
+    EXTRA_FW=("${GPU_FW[@]}")
+    ;;
+  *)
+    die "Usage: $0 [--gpu]"
+    ;;
+esac
+[[ -f "$MKINITCPIOCONF" ]] || die "Missing: $MKINITCPIOCONF"
 
 if path_has_mounts "$ROOTFS"; then
   echo "ABORT: Active mounts under $ROOTFS:" >&2
@@ -149,7 +191,7 @@ mkdir -p "$TMPDIR_BUILD/chroot-work"
 mount --bind "$TMPDIR_BUILD/chroot-work" "$HOST_CHROOT_TMP"
 CHROOT_TMP_MOUNTED=1
 
-install -Dm644 "$ROOT/boot/mkinitcpio.conf" "$HOST_CHROOT_TMP/mkinitcpio.conf"
+install -Dm644 "$MKINITCPIOCONF" "$HOST_CHROOT_TMP/mkinitcpio.conf"
 
 echo "==> Building initramfs in aarch64 chroot with mkinitcpio (kernel $KREL)"
 arch-chroot "$ROOTFS" /usr/bin/bash -lc "
@@ -179,10 +221,8 @@ echo "==> $BUSYBOX_FILE_INFO"
 [[ "$BUSYBOX_FILE_INFO" == *aarch64* || "$BUSYBOX_FILE_INFO" == *"ARM aarch64"* ]] || die "initramfs usr/bin/busybox is not aarch64!"
 
 # Verify requested early-boot firmware is present in the initramfs.
-echo "==> Verifying early-boot firmware inside initramfs"
-for f in \
-  usr/lib/firmware/nvidia/tegra210/xusb.bin \
-  usr/lib/firmware/brcm/BCM4356A3.nintendo,icosa.hcd; do
+echo "==> Verifying early-boot firmware inside initramfs ($MODE)"
+for f in "${BASE_FW[@]}" "${EXTRA_FW[@]}"; do
   if ! grep -Fxq "$f" "$TMPDIR_BUILD/initramfs.list"; then
     die "Missing in initramfs: $f"
   fi
@@ -202,10 +242,10 @@ mkimage -A arm64 -T ramdisk -C none -n "switch-arch-initramfs" \
 
 # Update only the initramfs checksum line in out/SHA256SUMS when present.
 if [[ -f "$OUT/SHA256SUMS" ]]; then
-  echo "==> Updating boot/initramfs checksum in $OUT/SHA256SUMS"
+  echo "==> Updating $SUMS_KEY checksum in $OUT/SHA256SUMS"
   tmp_sums="$(mktemp "$OUT/.SHA256SUMS.XXXXXX")"
-  grep -v '  boot/initramfs$' "$OUT/SHA256SUMS" > "$tmp_sums" || true
-  (cd "$OUT" && sha256sum boot/initramfs) >> "$tmp_sums"
+  grep -v "  $SUMS_KEY\$" "$OUT/SHA256SUMS" > "$tmp_sums" || true
+  (cd "$OUT" && sha256sum "$SUMS_KEY") >> "$tmp_sums"
   mv -f "$tmp_sums" "$OUT/SHA256SUMS"
 fi
 

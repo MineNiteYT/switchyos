@@ -77,9 +77,16 @@ done
 cd "$WORK/linux-nx"
 make nintendo_switch_defconfig
 # JumpLink build.sh sets GPIO_SHARED_PROXY=y (needed for backlight/DC chain). Evidenced by JumpLink build.sh.
-./scripts/config --file .config -e GPIO_SHARED_PROXY
+# pacman on V1 fails with "Landlock is not supported by the kernel":
+# nintendo_switch_defconfig has CONFIG_LSM with landlock but CONFIG_SECURITY_LANDLOCK unset.
+./scripts/config --file .config -e GPIO_SHARED_PROXY -e SECURITY_LANDLOCK
+if ! grep -q '^CONFIG_LSM=".*landlock' .config; then
+  ./scripts/config --file .config --set-str LSM '"landlock,lockdown,yama,loadpin,safesetid,selinux,smack,tomoyo,apparmor,ipe,bpf"'
+fi
 make olddefconfig
 grep -q '^CONFIG_GPIO_SHARED_PROXY=y$' .config || { echo "CONFIG_GPIO_SHARED_PROXY not set"; exit 1; }
+grep -q '^CONFIG_SECURITY_LANDLOCK=y$' .config || { echo "CONFIG_SECURITY_LANDLOCK not set"; exit 1; }
+grep -q '^CONFIG_LSM=".*landlock' .config || { echo "landlock not in CONFIG_LSM"; exit 1; }
 
 make -j"$JOBS" Image dtbs modules
 make -j"$JOBS" modules_install INSTALL_MOD_PATH="$WORK/modules"

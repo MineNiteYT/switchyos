@@ -33,7 +33,7 @@ repository (`downloads/`, `out/` and `build/` are gitignored).
   plus x86/other-board `.txt` files. There is no `nintendo,icosa` NVRAM and no
   `BCM4356A3.hcd`. The generic `.bin` is built for the 4356a2 ROM, not the Switch's
   4356A3; together with the missing Switch NVRAM this is the most likely cause of the
-  "firmware is dead" message. **Wi-Fi on real V1 hardware is now user-verified as working** after installing the verified Armada firmware set; Bluetooth runtime pairing/function remains **UNVERIFIED**.
+  "firmware is dead" message. **Wi-Fi on real V1 hardware is now user-verified as working** after installing the verified Armada firmware set; Bluetooth patchram loading (build `0112`) is also verified, while Bluetooth runtime pairing/function remains **UNVERIFIED**.
 
 ## File matrix
 
@@ -112,11 +112,12 @@ their own Switchroot Android image."
   Armada's `build.sh` decompresses `.xz` firmware because `nouveau` and the BCM4356
   driver failed to load the `.xz` copies. Whether that also affects our kernel is
   **UNVERIFIED**; install uncompressed files.
-- **Bluetooth-only test on our V1 (2026-12-27):** `brcm/BCM4356A3.nintendo,icosa.hcd`
+- **Bluetooth-only test on our V1 (2026-12-27, VERIFIED):** `brcm/BCM4356A3.nintendo,icosa.hcd`
   is included in the initramfs (SHA256 `761a2c26...`), while `nvidia/gm20b/*` was
   removed and nouveau disabled with `nouveau.modeset=0` because GM20B firmware in
-  the initramfs hung boot on V1. Bluetooth runtime pairing/function is **UNVERIFIED**
-  until tested with this configuration.
+  the initramfs hung boot on V1. On real V1 the Bluetooth patchram loads
+  (build `0112`) and boot works with `nouveau.modeset=0`. Bluetooth runtime
+  pairing/function remains **UNVERIFIED**.
 - **Bluetooth / Joy-Con (separate from Wi-Fi):** Armada carries three optional
   Switch-specific patches on top of `linux-nx` —
   `0018-Bluetooth-btbcm-Add-the-BCM4356A3-default-address.patch`,
