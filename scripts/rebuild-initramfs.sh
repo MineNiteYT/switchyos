@@ -68,15 +68,19 @@ fi
 TMPDIR_BUILD="$(mktemp -d "$OUT/.tmp-rebuild-initramfs.XXXXXX")"
 
 QEMU_BIND_MOUNTED=0
+QEMU_PLACEHOLDER=0
 HCD_BIND_MOUNTED=0
+HCD_PLACEHOLDER=0
 ROOTFS_BIND_MOUNTED=0
 CHROOT_TMP_MOUNTED=0
 ROOTFS_WAS_MOUNTED=0
+HOST_CHROOT_TMP=""
 
 cleanup() {
   set +e
-  if [[ "$CHROOT_TMP_MOUNTED" == "1" ]]; then
-    umount "$ROOTFS/var/tmp/switch-build" 2>/dev/null || umount -l "$ROOTFS/var/tmp/switch-build" 2>/dev/null || true
+  # Unmount in reverse order of mounting.
+  if [[ "$CHROOT_TMP_MOUNTED" == "1" && -n "$HOST_CHROOT_TMP" ]]; then
+    umount "$HOST_CHROOT_TMP" 2>/dev/null || umount -l "$HOST_CHROOT_TMP" 2>/dev/null || true
   fi
   if [[ "$HCD_BIND_MOUNTED" == "1" ]]; then
     umount "$ROOTFS/$HCD_ROOTFS_REL" 2>/dev/null || umount -l "$ROOTFS/$HCD_ROOTFS_REL" 2>/dev/null || true
@@ -87,9 +91,27 @@ cleanup() {
   if [[ "$ROOTFS_BIND_MOUNTED" == "1" ]] && [[ "$ROOTFS_WAS_MOUNTED" == "0" ]]; then
     umount "$ROOTFS" 2>/dev/null || umount -l "$ROOTFS" 2>/dev/null || true
   fi
+  # Remove placeholder files created only for bind-mount targets.
+  if [[ "$HCD_PLACEHOLDER" == "1" ]]; then
+    rm -f "$ROOTFS/$HCD_ROOTFS_REL" 2>/dev/null || true
+    rmdir "$(dirname "$ROOTFS/$HCD_ROOTFS_REL")" 2>/dev/null || true
+  fi
+  if [[ "$QEMU_PLACEHOLDER" == "1" ]]; then
+    rm -f "$ROOTFS/usr/bin/qemu-aarch64-static" 2>/dev/null || true
+  fi
   rm -rf "$TMPDIR_BUILD"
 }
 trap cleanup EXIT
+
+# Bind-mount rootfs onto itself first if not already active (mkinitcpio/pacman checks).
+# This must happen BEFORE any bind mounts inside $ROOTFS, otherwise a non-recursive
+# self-bind would hide those inner mounts.
+if mountpoint -q "$ROOTFS"; then
+  ROOTFS_WAS_MOUNTED=1
+else
+  mount --bind "$ROOTFS" "$ROOTFS"
+  ROOTFS_BIND_MOUNTED=1
+fi
 
 # qemu-aarch64-static must be available inside chroot for mkinitcpio hooks.
 # Bind-mount it temporarily (no persistent copy to rootfs).
@@ -97,6 +119,7 @@ if [[ ! -x "$ROOTFS/usr/bin/qemu-aarch64-static" ]]; then
   QEMU_HOST="$(command -v qemu-aarch64-static || true)"
   [[ -n "$QEMU_HOST" ]] || die "qemu-aarch64-static not found on host and not present in rootfs"
   touch "$ROOTFS/usr/bin/qemu-aarch64-static"
+  QEMU_PLACEHOLDER=1
   mount --bind "$QEMU_HOST" "$ROOTFS/usr/bin/qemu-aarch64-static"
   QEMU_BIND_MOUNTED=1
   echo "==> Temporarily bind-mounted qemu-aarch64-static into chroot"
@@ -106,21 +129,15 @@ fi
 # from downloads/wifi/ via a temporary bind mount (no persistent write to rootfs).
 HCD_ROOTFS_PATH="$ROOTFS/$HCD_ROOTFS_REL"
 HCD_FALLBACK="$WIFI_FW_DIR/$HCD_DOWNLOAD_NAME"
+HCD_EXPECTED_SHA256="761a2c26f2bce5b0c4ed6efa8a3dc07e0ccea1dcd284e82cbfdb421907d27cab"
 if [[ ! -f "$HCD_ROOTFS_PATH" ]]; then
   [[ -f "$HCD_FALLBACK" ]] || die "Missing HCD in rootfs ($HCD_ROOTFS_PATH) and no fallback at $HCD_FALLBACK. Run scripts/fetch-wifi-firmware.sh first."
   mkdir -p "$(dirname "$HCD_ROOTFS_PATH")"
   touch "$HCD_ROOTFS_PATH"
+  HCD_PLACEHOLDER=1
   mount --bind "$HCD_FALLBACK" "$HCD_ROOTFS_PATH"
   HCD_BIND_MOUNTED=1
   echo "==> BCM4356A3 HCD missing from rootfs; temporarily bind-mounted fallback from downloads/wifi/"
-fi
-
-# Bind-mount rootfs onto itself if not already active (mkinitcpio/pacman checks).
-if mountpoint -q "$ROOTFS"; then
-  ROOTFS_WAS_MOUNTED=1
-else
-  mount --bind "$ROOTFS" "$ROOTFS"
-  ROOTFS_BIND_MOUNTED=1
 fi
 
 # Use a work dir under out/ and bind-mount it into the chroot temp location.
@@ -148,7 +165,8 @@ CHROOT_TMP_MOUNTED=0
 rmdir "$HOST_CHROOT_TMP" 2>/dev/null || true
 
 echo "==> Checking initramfs contents (aarch64 binaries)"
-lsinitcpio "$TMPDIR_BUILD/initramfs.raw" | sed -n '1,20p'
+lsinitcpio "$TMPDIR_BUILD/initramfs.raw" > "$TMPDIR_BUILD/initramfs.list"
+sed -n '1,20p' "$TMPDIR_BUILD/initramfs.list"
 
 mkdir -p "$TMPDIR_BUILD/initrd"
 bsdtar -xf "$TMPDIR_BUILD/initramfs.raw" -C "$TMPDIR_BUILD/initrd" 2>/dev/null || \
@@ -188,9 +206,18 @@ for f in \
   usr/lib/firmware/nvidia/gm20b/pmu/desc.bin \
   usr/lib/firmware/nvidia/gm20b/pmu/image.bin \
   usr/lib/firmware/nvidia/gm20b/pmu/sig.bin; do
-  lsinitcpio "$TMPDIR_BUILD/initramfs.raw" | grep -Fxq "$f" || die "Missing in initramfs: $f"
+  if ! grep -Fxq "$f" "$TMPDIR_BUILD/initramfs.list"; then
+    die "Missing in initramfs: $f"
+  fi
   echo "  OK: $f"
 done
+
+# Verify the HCD payload by extracting it and comparing SHA256 (not just the name).
+HCD_IN_INITRAMFS="$TMPDIR_BUILD/initrd/usr/lib/firmware/brcm/BCM4356A3.nintendo,icosa.hcd"
+[[ -f "$HCD_IN_INITRAMFS" ]] || die "HCD file missing after extraction: $HCD_IN_INITRAMFS"
+HCD_ACTUAL_SHA256="$(sha256sum "$HCD_IN_INITRAMFS" | awk '{print $1}')"
+[[ "$HCD_ACTUAL_SHA256" == "$HCD_EXPECTED_SHA256" ]] || die "HCD SHA256 mismatch in initramfs: $HCD_ACTUAL_SHA256 != $HCD_EXPECTED_SHA256"
+echo "  OK: BCM4356A3 HCD SHA256 verified ($HCD_ACTUAL_SHA256)"
 
 echo "==> Packaging initramfs as U-Boot ramdisk (AArch64, uncompressed header like Armada)"
 mkimage -A arm64 -T ramdisk -C none -n "switch-arch-initramfs" \
