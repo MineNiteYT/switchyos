@@ -13,6 +13,14 @@ Verified on real V1 hardware (2026-12-26, after adding `bootloader/sys/libsys_mi
 
 Other peripherals/items not listed above: **UNVERIFIED**.
 
+Current initramfs status (2026-12-27): `boot/mkinitcpio.conf` includes only
+`nvidia/tegra210/xusb.bin` and `brcm/BCM4356A3.nintendo,icosa.hcd`. Including
+`nvidia/gm20b/{acr,gr,pmu}/*` in the initramfs caused a boot hang on real V1
+(screen stayed on the Hekate image); restoring the previous initramfs was the
+workaround. To test Bluetooth alone, the GM20B files were removed from the
+initramfs and nouveau was disabled with `nouveau.modeset=0` in `boot/boot.cmd`
+(see "GPU / nouveau" below).
+
 ## Target chain
 hekate (`l4t=1`, `bootloader/sys/libsys_minerva.bso` + `bootloader/sys/l4t/*`)
 -> `bl31.bin` (ATF) -> `bl33.bin` (U-Boot) -> `boot.scr` -> `uImage` + `initramfs` + `nx-plat.dtimg`
@@ -71,7 +79,22 @@ Third-party files used from `downloads/armada/extracted/switchroot/armada/`:
 
 Own boot artifacts: `boot/boot.cmd` -> `out/boot/boot.scr`, `boot/mkinitcpio.conf` -> `out/boot/initramfs`, `out/kernel/Image` -> `out/boot/uImage`, `scripts/mk_nx_dtimg.py` -> `out/boot/nx-plat.dtimg`, `boot/hekate-ipl-arch.ini` -> `out/boot/hekate-ipl-arch.ini`.
 
-Initramfs-only rebuild (no rootfs image rebuild): `sudo bash scripts/rebuild-initramfs.sh` regenerates `out/boot/initramfs` (and updates its checksum in `out/SHA256SUMS` when present). It uses `build/rootfs` + `boot/mkinitcpio.conf`, bind-mounts `qemu-aarch64-static` temporarily when needed, and if `build/rootfs/usr/lib/firmware/brcm/BCM4356A3.nintendo,icosa.hcd` is missing it temporarily bind-mounts `downloads/wifi/BCM4356A3.hcd` from the verified fetch output (no persistent write to `build/rootfs`, no firmware committed to git).
+Initramfs-only rebuild (no rootfs image rebuild): `sudo bash scripts/rebuild-initramfs.sh` regenerates `out/boot/initramfs` (and updates its checksum in `out/SHA256SUMS` when present). It uses `build/rootfs` + `boot/mkinitcpio.conf`, bind-mounts `qemu-aarch64-static` temporarily when needed, and if `build/rootfs/usr/lib/firmware/brcm/BCM4356A3.nintendo,icosa.hcd` is missing it temporarily bind-mounts `downloads/wifi/BCM4356A3.hcd` from the verified fetch output (no persistent write to `build/rootfs`, no firmware committed to git). The script verifies `xusb.bin`, the HCD SHA256 (`761a2c26...`), and `usr/bin/busybox` architecture.
+
+After editing `boot/boot.cmd`, regenerate the boot script (and its checksum) with:
+`sudo mkimage -A arm64 -T script -C gzip -O linux -d boot/boot.cmd out/boot/boot.scr`.
+
+## GPU / nouveau (deferred, Phase 4)
+`out/kernel/config` has `CONFIG_DRM_NOUVEAU=y` and `CONFIG_NOUVEAU_PLATFORM_DRIVER=y`,
+so nouveau is **built into the kernel**; a `modprobe` blacklist (or `modprobe.blacklist=`)
+has no effect. The correct control is the kernel cmdline parameter
+`nouveau.modeset=0` in `boot/boot.cmd`: in
+`drivers/gpu/drm/nouveau/nouveau_drm.c`, `nouveau_drm_init()` returns early when
+`nouveau_modeset == 0`, before `platform_driver_register(&nouveau_platform_driver)`,
+so no GM20B firmware is requested from either the initramfs or the rootfs.
+GM20B files stay in `build/rootfs/usr/lib/firmware/nvidia/gm20b/` for later
+Phase 4 work, but are excluded from `boot/mkinitcpio.conf`. JumpLink `0011`
+(GPU) remains deferred.
 
 `mkimage -l` Armada reference vs. our parameters:
 - `uImage`: `AArch64 Linux Kernel Image (uncompressed)`, `80200000`/`80200000` -> `-A arm64 -T kernel -C none -a 0x80200000 -e 0x80200000`.
@@ -95,4 +118,4 @@ Excluded: `0010,0011` (GPU debug / Phase 4). `0006` is debug-only but required c
 ## Verified and open hardware items
 Confirmed on real V1 hardware (2026-12-26): Hekate v6.5.6 (Minerva/L4T sys modules) + Armada `bl31.bin`/`bl33.bin` with our `boot.scr`/`uImage`/`initramfs`/`nx-plat.dtimg` and ext4 rootfs `LABEL=SWR-ARCH` boots to the login prompt; USB keyboard input works when `xusb.bin` is in the initramfs; Wi-Fi works; SSH works; automatic fan control works under load; battery gauge works; charging works.
 
-Open (UNVERIFIED): Ext4 caps/ACLs in the final image, LSE behavior of final installed packages, suspend/resume, Bluetooth end-to-end pairing/function (firmware packaging documented in `docs/wifi.md`; runtime verification still UNVERIFIED), GPU/graphics userspace beyond boot (nouveau GM20B firmware packaged; runtime verification still UNVERIFIED), JumpLink `0011` deferred, other peripherals not listed as verified.
+Open (UNVERIFIED): Ext4 caps/ACLs in the final image, LSE behavior of final installed packages, suspend/resume, Bluetooth end-to-end pairing/function (HCD included in initramfs for Bluetooth-only testing; runtime verification still UNVERIFIED), GPU/graphics (nouveau disabled via `nouveau.modeset=0`; GM20B firmware excluded from initramfs due to V1 boot hang; runtime verification UNVERIFIED, Phase 4), JumpLink `0011` deferred, other peripherals not listed as verified.

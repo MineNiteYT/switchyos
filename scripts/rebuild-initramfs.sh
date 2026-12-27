@@ -182,21 +182,7 @@ echo "==> $BUSYBOX_FILE_INFO"
 echo "==> Verifying early-boot firmware inside initramfs"
 for f in \
   usr/lib/firmware/nvidia/tegra210/xusb.bin \
-  usr/lib/firmware/brcm/BCM4356A3.nintendo,icosa.hcd \
-  usr/lib/firmware/nvidia/gm20b/acr/bl.bin \
-  usr/lib/firmware/nvidia/gm20b/acr/ucode_load.bin \
-  usr/lib/firmware/nvidia/gm20b/gr/fecs_bl.bin \
-  usr/lib/firmware/nvidia/gm20b/gr/fecs_inst.bin \
-  usr/lib/firmware/nvidia/gm20b/gr/fecs_data.bin \
-  usr/lib/firmware/nvidia/gm20b/gr/fecs_sig.bin \
-  usr/lib/firmware/nvidia/gm20b/gr/gpccs_inst.bin \
-  usr/lib/firmware/nvidia/gm20b/gr/gpccs_data.bin \
-  usr/lib/firmware/nvidia/gm20b/gr/sw_ctx.bin \
-  usr/lib/firmware/nvidia/gm20b/gr/sw_nonctx.bin \
-  usr/lib/firmware/nvidia/gm20b/gr/sw_bundle_init.bin \
-  usr/lib/firmware/nvidia/gm20b/pmu/desc.bin \
-  usr/lib/firmware/nvidia/gm20b/pmu/image.bin \
-  usr/lib/firmware/nvidia/gm20b/pmu/sig.bin; do
+  usr/lib/firmware/brcm/BCM4356A3.nintendo,icosa.hcd; do
   if ! grep -Fxq "$f" "$TMPDIR_BUILD/initramfs.list"; then
     die "Missing in initramfs: $f"
   fi

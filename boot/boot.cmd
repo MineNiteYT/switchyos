@@ -62,10 +62,14 @@ fi
 fdt addr ${fdtraddr} ${fdtrsize}
 
 # Cmdline (minimal, Arch; pmc_r2p/display_* as in Armada boot.scr)
+# CONFIG_DRM_NOUVEAU=y: nouveau is built into the kernel, so a modprobe
+# blacklist has no effect. nouveau.modeset=0 returns early from nouveau_drm_init()
+# and prevents GM20B firmware requests from both initramfs and rootfs.
 setenv bootargs "root=LABEL=SWR-ARCH rw rootfstype=${rootfstype} rootwait \
   display_id=${display_id} display_model=${display_model} \
   fbcon=map:${fbconsole} consoleblank=0 \
   loglevel=4 \
+  nouveau.modeset=0 \
   pmc_r2p.enabled=1 pmc_r2p.action=${r2p_action} \
   pmc_r2p.param1=${autoboot} pmc_r2p.param2=${autoboot_list}"
 
