@@ -13,8 +13,11 @@ Verified on real V1 hardware (2026-12-26, after adding `bootloader/sys/libsys_mi
 
 Additionally verified on real V1 (2026-12-27): Bluetooth patchram loads
 (build `0112`) and boot works with `nouveau.modeset=0` — i.e. the
-`boot/mkinitcpio.conf` + `boot/boot.cmd` configuration is the working baseline.
-Bluetooth end-to-end pairing/function remains **UNVERIFIED**.
+`boot/mkinitcpio.conf` + `boot/boot.cmd` configuration is the working baseline;
+XFCE with LightDM on X11 (software rendering), touchscreen and landscape via
+`/etc/X11/xorg.conf.d/10-rotate.conf` (`Identifier "DSI-1"`, `Option "Rotate" "left"`)
+also work (see `docs/desktop.md`). Bluetooth end-to-end pairing/function remains
+**UNVERIFIED**.
 
 Other peripherals/items not listed above: **UNVERIFIED**.
 
@@ -207,4 +210,4 @@ Excluded: `0010,0011` (GPU debug / Phase 4). `0006` is debug-only but required c
 ## Verified and open hardware items
 Confirmed on real V1 hardware (2026-12-26): Hekate v6.5.6 (Minerva/L4T sys modules) + Armada `bl31.bin`/`bl33.bin` with our `boot.scr`/`uImage`/`initramfs`/`nx-plat.dtimg` and ext4 rootfs `LABEL=SWR-ARCH` boots to the login prompt; USB keyboard input works when `xusb.bin` is in the initramfs; Wi-Fi works; SSH works; automatic fan control works under load; battery gauge works; charging works.
 
-Open (UNVERIFIED): Ext4 caps/ACLs in the final image, LSE behavior of final installed packages, Landlock-enabled kernel build (configured in `scripts/build-kernel.sh`, not built yet), suspend/resume, Bluetooth end-to-end pairing/function (patchram build `0112` loads and boot works with `nouveau.modeset=0`; pairing/function still UNVERIFIED), GPU/graphics and `[SwitchyOS GPU test]` / pstore survival across reboot (nouveau disabled via `nouveau.modeset=0` in the working entry; GM20B firmware excluded from its initramfs due to V1 boot hang; Phase 4), JumpLink `0011` deferred, other peripherals not listed as verified.
+Open (UNVERIFIED): fresh rootfs build with the desktop additions from `scripts/build-rootfs.sh` (packages, German layout, rotate config, LightDM, SwitchyOS logo), Ext4 caps/ACLs in the final image, LSE behavior of final installed packages, Landlock-enabled kernel build (configured in `scripts/build-kernel.sh`, not built yet), suspend/resume, Bluetooth end-to-end pairing/function (patchram build `0112` loads and boot works with `nouveau.modeset=0`; pairing/function still UNVERIFIED), GPU/graphics and `[SwitchyOS GPU test]` / pstore survival across reboot (nouveau disabled via `nouveau.modeset=0` in the working entry; GM20B firmware excluded from its initramfs due to V1 boot hang; Phase 4), JumpLink `0011` deferred, other peripherals not listed as verified.

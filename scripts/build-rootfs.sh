@@ -22,6 +22,8 @@ SIG="$DOWNLOADS/ArchLinuxARM-aarch64-latest.tar.gz.sig"
 MIRROR="https://ca.us.mirror.archlinuxarm.org/os"
 EXPECTED_FPR="68B3537F39A313B3E574D06777193F152BDBE6A6"
 KREL_FILE="$OUT/BUILDINFO"
+LOGO="$ROOT/SwitchyOS Tux.png"
+LOGO_SHA256="0ebac020b2d315357fc2dc9b7c4c1534be1a9b0e8255b58c34fdb0fbacbbc30d"
 
 need() { command -v "$1" >/dev/null 2>&1 || { echo "MISSING: $1" >&2; exit 1; }; }
 
@@ -159,7 +161,10 @@ set +e
 arch-chroot "$ROOTFS" /usr/bin/bash -lc '
   set -euo pipefail
   pacman -Syu --noconfirm
-  pacman -S --noconfirm --needed sudo networkmanager openssh linux-firmware
+  pacman -S --noconfirm --needed \
+    sudo networkmanager openssh linux-firmware \
+    xorg-server xorg-xinit xorg-xrandr xfce4 lightdm lightdm-gtk-greeter \
+    network-manager-applet noto-fonts
 '
 rc=$?
 set -e
@@ -168,7 +173,10 @@ if [[ $rc -ne 0 ]]; then
   arch-chroot "$ROOTFS" /usr/bin/bash -lc '
     set -euo pipefail
     pacman -Syu --noconfirm --disable-sandbox
-    pacman -S --noconfirm --needed --disable-sandbox sudo networkmanager openssh linux-firmware
+    pacman -S --noconfirm --needed --disable-sandbox \
+      sudo networkmanager openssh linux-firmware \
+      xorg-server xorg-xinit xorg-xrandr xfce4 lightdm lightdm-gtk-greeter \
+      network-manager-applet noto-fonts
   '
 fi
 # Stop any remaining pacman-gpg processes
@@ -251,6 +259,39 @@ arch-chroot "$ROOTFS" /usr/bin/bash -lc '
   systemctl enable NetworkManager sshd systemd-resolved || true
 '
 
+# --- Desktop: XFCE + LightDM on X11 (verified on V1 with software rendering) ---
+# Verified on real V1: XFCE via LightDM on X11 works with software rendering,
+# touchscreen works, and DSI-1 rotated left via 10-rotate.conf.
+echo "==> Configuring X11 (German layout, DSI-1 rotate) and LightDM"
+[[ -f "$LOGO" ]] || { echo "Logo missing: $LOGO" >&2; exit 1; }
+ACTUAL_LOGO_SHA256="$(sha256sum "$LOGO" | awk '{print $1}')"
+[[ "$ACTUAL_LOGO_SHA256" == "$LOGO_SHA256" ]] || { echo "Logo SHA256 mismatch: $ACTUAL_LOGO_SHA256" >&2; exit 1; }
+install -Dm644 "$LOGO" "$ROOTFS/usr/share/pixmaps/SwitchyOS-Tux.png"
+arch-chroot "$ROOTFS" /usr/bin/bash -lc '
+  set -euo pipefail
+  mkdir -p /etc/X11/xorg.conf.d /etc/lightdm
+  cat > /etc/X11/xorg.conf.d/10-keyboard.conf << "EOF"
+Section "InputClass"
+    Identifier "system-keyboard"
+    MatchIsKeyboard "on"
+    Option "XkbLayout" "de"
+EndSection
+EOF
+  cat > /etc/X11/xorg.conf.d/10-rotate.conf << "EOF"
+Section "Monitor"
+    Identifier "DSI-1"
+    Option "Rotate" "left"
+EndSection
+EOF
+  printf "KEYMAP=de\n" > /etc/vconsole.conf
+  cat > /etc/lightdm/lightdm-gtk-greeter.conf << "EOF"
+[greeter]
+background=/usr/share/pixmaps/SwitchyOS-Tux.png
+user-background=false
+EOF
+  systemctl enable lightdm
+'
+
 echo "==> Set password for user 'switch' (interactive):"
 arch-chroot "$ROOTFS" /usr/bin/passwd switch
 
@@ -269,6 +310,8 @@ echo "== systemd =="
 QEMU_CPU=cortex-a57 qemu-aarch64-static -L "$ROOTFS" "$ROOTFS/usr/lib/systemd/systemd" --version | sed -n '1p'
 echo "== NetworkManager =="
 QEMU_CPU=cortex-a57 qemu-aarch64-static -L "$ROOTFS" "$ROOTFS/usr/bin/NetworkManager" --version | sed -n '1p'
+echo "== Xorg =="
+QEMU_CPU=cortex-a57 qemu-aarch64-static -L "$ROOTFS" "$ROOTFS/usr/bin/Xorg" -version | sed -n '1p'
 
 echo "== LSE static test (must be SIGILL under cortex-a57) =="
 TMPTEST="$(mktemp -d)"
