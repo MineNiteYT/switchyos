@@ -22,7 +22,7 @@ KINFO="$KDIR/BUILDINFO"
 ARMADA="$ROOT/downloads/armada/extracted/switchroot/armada"
 
 need() { command -v "$1" >/dev/null 2>&1 || { echo "MISSING: $1" >&2; exit 1; }; }
-for c in arch-chroot mkimage mkfs.ext4 debugfs sha256sum python3 findmnt lsinitcpio file bsdtar sed awk; do need "$c"; done
+for c in arch-chroot mkimage mkfs.ext4 debugfs sha256sum python3 findmnt lsinitcpio file sed awk; do need "$c"; done
 
 [[ -f "$KINFO" ]] || { echo "Missing: $KINFO (build kernel)"; exit 1; }
 KREL="$(grep '^KERNEL_RELEASE=' "$KINFO" | cut -d= -f2-)"
@@ -194,29 +194,19 @@ if [[ "$QEMU_PLACEHOLDER" == "1" ]]; then
 fi
 
 echo "==> Checking initramfs contents (aarch64 binaries)"
-# lsinitcpio can handle gzip/zstd/cpio; check for busybox/init and architecture
+# lsinitcpio can handle gzip/zstd/cpio; check for busybox and architecture
 lsinitcpio "$TMPDIR_BUILD/initramfs.raw" > "$TMPDIR_BUILD/initramfs.list"
 sed -n '1,20p' "$TMPDIR_BUILD/initramfs.list"
-# Extract busybox or init for architecture check
+
+# bsdtar only sees the early CPIO; lsinitcpio -x extracts all CPIO archives.
 mkdir -p "$TMPDIR_BUILD/initrd"
-bsdtar -xf "$TMPDIR_BUILD/initramfs.raw" -C "$TMPDIR_BUILD/initrd" 2>/dev/null || \
-  (zstd -dc "$TMPDIR_BUILD/initramfs.raw" | bsdtar -xf - -C "$TMPDIR_BUILD/initrd") 2>/dev/null || true
-# Find an ELF binary to check
-CHECK_BIN=""
-for cand in "$TMPDIR_BUILD/initrd/usr/lib/systemd/systemd" "$TMPDIR_BUILD/initrd/init" "$TMPDIR_BUILD/initrd/usr/bin/busybox" "$TMPDIR_BUILD/initrd/bin/busybox"; do
-  if [[ -f "$cand" ]]; then CHECK_BIN="$cand"; break; fi
-done
-if [[ -z "$CHECK_BIN" ]]; then
-  # any ELF
-  CHECK_BIN="$(find "$TMPDIR_BUILD/initrd" -type f -size +10k -print0 | xargs -0 file 2>/dev/null | grep 'ELF' | sed -n '1p' | cut -d: -f1 || true)"
-fi
-if [[ -n "$CHECK_BIN" ]]; then
-  echo "==> file $CHECK_BIN"
-  file "$CHECK_BIN"
-  file "$CHECK_BIN" | grep -q 'aarch64\|ARM aarch64' || { echo "ERROR: initramfs binary is not aarch64!"; exit 1; }
-else
-  echo "WARNING: No ELF binary found in initramfs for architecture check (UNVERIFIED)." >&2
-fi
+( cd "$TMPDIR_BUILD/initrd" && lsinitcpio -x "$TMPDIR_BUILD/initramfs.raw" )
+
+BUSYBOX_IN_INITRAMFS="$TMPDIR_BUILD/initrd/usr/bin/busybox"
+[[ -f "$BUSYBOX_IN_INITRAMFS" ]] || { echo "ERROR: Missing usr/bin/busybox in initramfs"; exit 1; }
+BUSYBOX_FILE_INFO="$(file "$BUSYBOX_IN_INITRAMFS")"
+echo "==> $BUSYBOX_FILE_INFO"
+[[ "$BUSYBOX_FILE_INFO" == *aarch64* || "$BUSYBOX_FILE_INFO" == *"ARM aarch64"* ]] || { echo "ERROR: initramfs usr/bin/busybox is not aarch64!"; exit 1; }
 
 echo "==> Verifying early-boot firmware inside initramfs"
 for f in \
@@ -247,7 +237,7 @@ HCD_IN_INITRAMFS="$TMPDIR_BUILD/initrd/usr/lib/firmware/brcm/BCM4356A3.nintendo,
 [[ -f "$HCD_IN_INITRAMFS" ]] || { echo "ERROR: HCD file missing after extraction: $HCD_IN_INITRAMFS"; exit 1; }
 HCD_ACTUAL_SHA256="$(sha256sum "$HCD_IN_INITRAMFS" | awk '{print $1}')"
 [[ "$HCD_ACTUAL_SHA256" == "$HCD_EXPECTED_SHA256" ]] || { echo "ERROR: HCD SHA256 mismatch in initramfs: $HCD_ACTUAL_SHA256 != $HCD_EXPECTED_SHA256"; exit 1; }
-echo "  OK: BCM4356A3 HCD SHA256 verified ($HCD_ACTUAL_SHA256)" 
+echo "  OK: BCM4356A3 HCD SHA256 verified ($HCD_ACTUAL_SHA256)"
 
 echo "==> Packaging initramfs as U-Boot ramdisk"
 # Armada reference shows "Linux RAMDisk Image (uncompressed)" in header despite zstd payload.

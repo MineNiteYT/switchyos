@@ -45,7 +45,7 @@ path_has_mounts() {
   findmnt -rn -o TARGET | awk -v p="$dir" '$0 == p || index($0, p"/") == 1 { found=1 } END { exit !found }'
 }
 
-for c in arch-chroot mkimage lsinitcpio file bsdtar sha256sum findmnt mountpoint awk sed mount umount; do need "$c"; done
+for c in arch-chroot mkimage lsinitcpio file sha256sum findmnt mountpoint awk sed mount umount; do need "$c"; done
 
 [[ -f "$KINFO" ]] || die "Missing: $KINFO (kernel must be built first)"
 KREL="$(grep '^KERNEL_RELEASE=' "$KINFO" | cut -d= -f2-)"
@@ -168,24 +168,15 @@ echo "==> Checking initramfs contents (aarch64 binaries)"
 lsinitcpio "$TMPDIR_BUILD/initramfs.raw" > "$TMPDIR_BUILD/initramfs.list"
 sed -n '1,20p' "$TMPDIR_BUILD/initramfs.list"
 
+# bsdtar only sees the early CPIO; lsinitcpio -x extracts all CPIO archives.
 mkdir -p "$TMPDIR_BUILD/initrd"
-bsdtar -xf "$TMPDIR_BUILD/initramfs.raw" -C "$TMPDIR_BUILD/initrd" 2>/dev/null || \
-  (zstd -dc "$TMPDIR_BUILD/initramfs.raw" | bsdtar -xf - -C "$TMPDIR_BUILD/initrd") 2>/dev/null || true
+( cd "$TMPDIR_BUILD/initrd" && lsinitcpio -x "$TMPDIR_BUILD/initramfs.raw" )
 
-CHECK_BIN=""
-for cand in "$TMPDIR_BUILD/initrd/usr/lib/systemd/systemd" "$TMPDIR_BUILD/initrd/init" "$TMPDIR_BUILD/initrd/usr/bin/busybox" "$TMPDIR_BUILD/initrd/bin/busybox"; do
-  if [[ -f "$cand" ]]; then CHECK_BIN="$cand"; break; fi
-done
-if [[ -z "$CHECK_BIN" ]]; then
-  CHECK_BIN="$(find "$TMPDIR_BUILD/initrd" -type f -size +10k -print0 | xargs -0 file 2>/dev/null | grep 'ELF' | sed -n '1p' | cut -d: -f1 || true)"
-fi
-if [[ -n "$CHECK_BIN" ]]; then
-  echo "==> file $CHECK_BIN"
-  file "$CHECK_BIN"
-  file "$CHECK_BIN" | grep -q 'aarch64\|ARM aarch64' || die "initramfs binary is not aarch64!"
-else
-  echo "WARNING: No ELF binary found in initramfs for architecture check (UNVERIFIED)." >&2
-fi
+BUSYBOX_IN_INITRAMFS="$TMPDIR_BUILD/initrd/usr/bin/busybox"
+[[ -f "$BUSYBOX_IN_INITRAMFS" ]] || die "Missing usr/bin/busybox in initramfs"
+BUSYBOX_FILE_INFO="$(file "$BUSYBOX_IN_INITRAMFS")"
+echo "==> $BUSYBOX_FILE_INFO"
+[[ "$BUSYBOX_FILE_INFO" == *aarch64* || "$BUSYBOX_FILE_INFO" == *"ARM aarch64"* ]] || die "initramfs usr/bin/busybox is not aarch64!"
 
 # Verify requested early-boot firmware is present in the initramfs.
 echo "==> Verifying early-boot firmware inside initramfs"
