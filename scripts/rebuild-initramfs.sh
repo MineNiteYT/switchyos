@@ -1,0 +1,209 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Rebuild ONLY the SwitchyOS initramfs (uImage ramdisk) under out/.
+# Intended to be run with sudo because it reads the root-owned build/rootfs and
+# uses arch-chroot/bind mounts.
+#
+# What it does:
+#   - regenerates out/boot/initramfs from build/rootfs + boot/mkinitcpio.conf
+#   - updates out/SHA256SUMS entries for boot/initramfs (if present)
+#
+# What it does NOT do:
+#   - does NOT rebuild the kernel
+#   - does NOT rebuild out/switch-arch-rootfs.ext4
+#   - does NOT write to block devices
+#   - does NOT write persistent files to build/rootfs (temporary bind mounts only)
+#
+# Usage:
+#   sudo bash scripts/rebuild-initramfs.sh
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+OUT="$ROOT/out"
+BOOT_OUT="$OUT/boot"
+BUILD="$ROOT/build"
+ROOTFS="$BUILD/rootfs"
+KDIR="$OUT/kernel"
+KINFO="$KDIR/BUILDINFO"
+WIFI_FW_DIR="$ROOT/downloads/wifi"
+HCD_NAME="BCM4356A3.nintendo,icosa.hcd"
+HCD_DOWNLOAD_NAME="BCM4356A3.hcd"
+HCD_ROOTFS_REL="usr/lib/firmware/brcm/$HCD_NAME"
+
+die() {
+  echo "Error: $*" >&2
+  exit 1
+}
+
+need() {
+  command -v "$1" >/dev/null 2>&1 || die "MISSING: $1"
+}
+
+path_has_mounts() {
+  local dir
+  dir="$(readlink -f "$1")"
+  findmnt -rn -o TARGET | awk -v p="$dir" '$0 == p || index($0, p"/") == 1 { found=1 } END { exit !found }'
+}
+
+for c in arch-chroot mkimage lsinitcpio file bsdtar sha256sum findmnt mountpoint awk sed mount umount; do need "$c"; done
+
+[[ -f "$KINFO" ]] || die "Missing: $KINFO (kernel must be built first)"
+KREL="$(grep '^KERNEL_RELEASE=' "$KINFO" | cut -d= -f2-)"
+[[ -n "$KREL" ]] || die "Could not read KERNEL_RELEASE from $KINFO"
+[[ -d "$ROOTFS" ]] || die "Missing: $ROOTFS (run sudo scripts/build-rootfs.sh)"
+[[ -f "$ROOT/boot/mkinitcpio.conf" ]] || die "Missing: $ROOT/boot/mkinitcpio.conf"
+
+if path_has_mounts "$ROOTFS"; then
+  echo "ABORT: Active mounts under $ROOTFS:" >&2
+  findmnt -rn -o TARGET | awk -v p="$(readlink -f "$ROOTFS")" '$0 == p || index($0, p"/") == 1' >&2
+  exit 1
+fi
+
+mkdir -p "$OUT" "$BOOT_OUT"
+
+if [[ "${EUID:-$(id -u)}" -ne 0 ]]; then
+  die "Run this script with sudo/root (it uses bind mounts and arch-chroot)"
+fi
+
+TMPDIR_BUILD="$(mktemp -d "$OUT/.tmp-rebuild-initramfs.XXXXXX")"
+
+QEMU_BIND_MOUNTED=0
+HCD_BIND_MOUNTED=0
+ROOTFS_BIND_MOUNTED=0
+CHROOT_TMP_MOUNTED=0
+ROOTFS_WAS_MOUNTED=0
+
+cleanup() {
+  set +e
+  if [[ "$CHROOT_TMP_MOUNTED" == "1" ]]; then
+    umount "$ROOTFS/var/tmp/switch-build" 2>/dev/null || umount -l "$ROOTFS/var/tmp/switch-build" 2>/dev/null || true
+  fi
+  if [[ "$HCD_BIND_MOUNTED" == "1" ]]; then
+    umount "$ROOTFS/$HCD_ROOTFS_REL" 2>/dev/null || umount -l "$ROOTFS/$HCD_ROOTFS_REL" 2>/dev/null || true
+  fi
+  if [[ "$QEMU_BIND_MOUNTED" == "1" ]]; then
+    umount "$ROOTFS/usr/bin/qemu-aarch64-static" 2>/dev/null || umount -l "$ROOTFS/usr/bin/qemu-aarch64-static" 2>/dev/null || true
+  fi
+  if [[ "$ROOTFS_BIND_MOUNTED" == "1" ]] && [[ "$ROOTFS_WAS_MOUNTED" == "0" ]]; then
+    umount "$ROOTFS" 2>/dev/null || umount -l "$ROOTFS" 2>/dev/null || true
+  fi
+  rm -rf "$TMPDIR_BUILD"
+}
+trap cleanup EXIT
+
+# qemu-aarch64-static must be available inside chroot for mkinitcpio hooks.
+# Bind-mount it temporarily (no persistent copy to rootfs).
+if [[ ! -x "$ROOTFS/usr/bin/qemu-aarch64-static" ]]; then
+  QEMU_HOST="$(command -v qemu-aarch64-static || true)"
+  [[ -n "$QEMU_HOST" ]] || die "qemu-aarch64-static not found on host and not present in rootfs"
+  touch "$ROOTFS/usr/bin/qemu-aarch64-static"
+  mount --bind "$QEMU_HOST" "$ROOTFS/usr/bin/qemu-aarch64-static"
+  QEMU_BIND_MOUNTED=1
+  echo "==> Temporarily bind-mounted qemu-aarch64-static into chroot"
+fi
+
+# If the BCM4356A3 HCD is missing from the build rootfs, use the verified copy
+# from downloads/wifi/ via a temporary bind mount (no persistent write to rootfs).
+HCD_ROOTFS_PATH="$ROOTFS/$HCD_ROOTFS_REL"
+HCD_FALLBACK="$WIFI_FW_DIR/$HCD_DOWNLOAD_NAME"
+if [[ ! -f "$HCD_ROOTFS_PATH" ]]; then
+  [[ -f "$HCD_FALLBACK" ]] || die "Missing HCD in rootfs ($HCD_ROOTFS_PATH) and no fallback at $HCD_FALLBACK. Run scripts/fetch-wifi-firmware.sh first."
+  mkdir -p "$(dirname "$HCD_ROOTFS_PATH")"
+  touch "$HCD_ROOTFS_PATH"
+  mount --bind "$HCD_FALLBACK" "$HCD_ROOTFS_PATH"
+  HCD_BIND_MOUNTED=1
+  echo "==> BCM4356A3 HCD missing from rootfs; temporarily bind-mounted fallback from downloads/wifi/"
+fi
+
+# Bind-mount rootfs onto itself if not already active (mkinitcpio/pacman checks).
+if mountpoint -q "$ROOTFS"; then
+  ROOTFS_WAS_MOUNTED=1
+else
+  mount --bind "$ROOTFS" "$ROOTFS"
+  ROOTFS_BIND_MOUNTED=1
+fi
+
+# Use a work dir under out/ and bind-mount it into the chroot temp location.
+# Do NOT use $ROOTFS/tmp (arch-chroot mounts a tmpfs there).
+CHROOT_TMP="/var/tmp/switch-build"
+HOST_CHROOT_TMP="$ROOTFS$CHROOT_TMP"
+mkdir -p "$HOST_CHROOT_TMP"
+mkdir -p "$TMPDIR_BUILD/chroot-work"
+mount --bind "$TMPDIR_BUILD/chroot-work" "$HOST_CHROOT_TMP"
+CHROOT_TMP_MOUNTED=1
+
+install -Dm644 "$ROOT/boot/mkinitcpio.conf" "$HOST_CHROOT_TMP/mkinitcpio.conf"
+
+echo "==> Building initramfs in aarch64 chroot with mkinitcpio (kernel $KREL)"
+arch-chroot "$ROOTFS" /usr/bin/bash -lc "
+  set -euo pipefail
+  mkinitcpio -c '$CHROOT_TMP/mkinitcpio.conf' -k '$KREL' -g '$CHROOT_TMP/switch-initramfs.raw' -z zstd
+"
+
+cp -f "$HOST_CHROOT_TMP/switch-initramfs.raw" "$TMPDIR_BUILD/initramfs.raw"
+
+# Unmount chroot workdir early so cleanup is simple.
+umount "$HOST_CHROOT_TMP"
+CHROOT_TMP_MOUNTED=0
+rmdir "$HOST_CHROOT_TMP" 2>/dev/null || true
+
+echo "==> Checking initramfs contents (aarch64 binaries)"
+lsinitcpio "$TMPDIR_BUILD/initramfs.raw" | sed -n '1,20p'
+
+mkdir -p "$TMPDIR_BUILD/initrd"
+bsdtar -xf "$TMPDIR_BUILD/initramfs.raw" -C "$TMPDIR_BUILD/initrd" 2>/dev/null || \
+  (zstd -dc "$TMPDIR_BUILD/initramfs.raw" | bsdtar -xf - -C "$TMPDIR_BUILD/initrd") 2>/dev/null || true
+
+CHECK_BIN=""
+for cand in "$TMPDIR_BUILD/initrd/usr/lib/systemd/systemd" "$TMPDIR_BUILD/initrd/init" "$TMPDIR_BUILD/initrd/usr/bin/busybox" "$TMPDIR_BUILD/initrd/bin/busybox"; do
+  if [[ -f "$cand" ]]; then CHECK_BIN="$cand"; break; fi
+done
+if [[ -z "$CHECK_BIN" ]]; then
+  CHECK_BIN="$(find "$TMPDIR_BUILD/initrd" -type f -size +10k -print0 | xargs -0 file 2>/dev/null | grep 'ELF' | sed -n '1p' | cut -d: -f1 || true)"
+fi
+if [[ -n "$CHECK_BIN" ]]; then
+  echo "==> file $CHECK_BIN"
+  file "$CHECK_BIN"
+  file "$CHECK_BIN" | grep -q 'aarch64\|ARM aarch64' || die "initramfs binary is not aarch64!"
+else
+  echo "WARNING: No ELF binary found in initramfs for architecture check (UNVERIFIED)." >&2
+fi
+
+# Verify requested early-boot firmware is present in the initramfs.
+echo "==> Verifying early-boot firmware inside initramfs"
+for f in \
+  usr/lib/firmware/nvidia/tegra210/xusb.bin \
+  usr/lib/firmware/brcm/BCM4356A3.nintendo,icosa.hcd \
+  usr/lib/firmware/nvidia/gm20b/acr/bl.bin \
+  usr/lib/firmware/nvidia/gm20b/acr/ucode_load.bin \
+  usr/lib/firmware/nvidia/gm20b/gr/fecs_bl.bin \
+  usr/lib/firmware/nvidia/gm20b/gr/fecs_inst.bin \
+  usr/lib/firmware/nvidia/gm20b/gr/fecs_data.bin \
+  usr/lib/firmware/nvidia/gm20b/gr/fecs_sig.bin \
+  usr/lib/firmware/nvidia/gm20b/gr/gpccs_inst.bin \
+  usr/lib/firmware/nvidia/gm20b/gr/gpccs_data.bin \
+  usr/lib/firmware/nvidia/gm20b/gr/sw_ctx.bin \
+  usr/lib/firmware/nvidia/gm20b/gr/sw_nonctx.bin \
+  usr/lib/firmware/nvidia/gm20b/gr/sw_bundle_init.bin \
+  usr/lib/firmware/nvidia/gm20b/pmu/desc.bin \
+  usr/lib/firmware/nvidia/gm20b/pmu/image.bin \
+  usr/lib/firmware/nvidia/gm20b/pmu/sig.bin; do
+  lsinitcpio "$TMPDIR_BUILD/initramfs.raw" | grep -Fxq "$f" || die "Missing in initramfs: $f"
+  echo "  OK: $f"
+done
+
+echo "==> Packaging initramfs as U-Boot ramdisk (AArch64, uncompressed header like Armada)"
+mkimage -A arm64 -T ramdisk -C none -n "switch-arch-initramfs" \
+  -d "$TMPDIR_BUILD/initramfs.raw" "$BOOT_OUT/initramfs"
+
+# Update only the initramfs checksum line in out/SHA256SUMS when present.
+if [[ -f "$OUT/SHA256SUMS" ]]; then
+  echo "==> Updating boot/initramfs checksum in $OUT/SHA256SUMS"
+  tmp_sums="$(mktemp "$OUT/.SHA256SUMS.XXXXXX")"
+  grep -v '  boot/initramfs$' "$OUT/SHA256SUMS" > "$tmp_sums" || true
+  (cd "$OUT" && sha256sum boot/initramfs) >> "$tmp_sums"
+  mv -f "$tmp_sums" "$OUT/SHA256SUMS"
+fi
+
+echo "==> Done. Rebuilt only: $BOOT_OUT/initramfs"
+ls -lh "$BOOT_OUT/initramfs"

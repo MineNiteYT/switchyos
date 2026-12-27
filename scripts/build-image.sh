@@ -92,18 +92,41 @@ HOST_CHROOT_TMP="$ROOTFS$CHROOT_TMP"
 mkdir -p "$HOST_CHROOT_TMP"
 install -Dm644 "$ROOT/boot/mkinitcpio.conf" "$HOST_CHROOT_TMP/mkinitcpio.conf"
 # ensure qemu is present in chroot (build-rootfs.sh removes it)
+# Bind-mount it temporarily so build/rootfs is not modified permanently.
+QEMU_BIND_MOUNTED=0
 if [[ ! -x "$ROOTFS/usr/bin/qemu-aarch64-static" ]]; then
-  install -Dm755 "$(command -v qemu-aarch64-static)" "$ROOTFS/usr/bin/qemu-aarch64-static"
-  QEMU_COPIED=1
-else
-  QEMU_COPIED=0
+  QEMU_HOST="$(command -v qemu-aarch64-static || true)"
+  [[ -n "$QEMU_HOST" ]] || { echo "Missing: qemu-aarch64-static (host)"; exit 1; }
+  touch "$ROOTFS/usr/bin/qemu-aarch64-static"
+  mount --bind "$QEMU_HOST" "$ROOTFS/usr/bin/qemu-aarch64-static"
+  QEMU_BIND_MOUNTED=1
 fi
+
+# If the BCM4356A3 HCD is missing from the build rootfs, use the verified copy
+# from downloads/wifi/ via a temporary bind mount (no persistent write to rootfs).
+HCD_NAME="BCM4356A3.nintendo,icosa.hcd"
+HCD_DOWNLOAD_NAME="BCM4356A3.hcd"
+HCD_ROOTFS_REL="usr/lib/firmware/brcm/$HCD_NAME"
+HCD_ROOTFS_PATH="$ROOTFS/$HCD_ROOTFS_REL"
+HCD_FALLBACK="$ROOT/downloads/wifi/$HCD_DOWNLOAD_NAME"
+HCD_BIND_MOUNTED=0
+if [[ ! -f "$HCD_ROOTFS_PATH" ]]; then
+  [[ -f "$HCD_FALLBACK" ]] || { echo "Missing: $HCD_ROOTFS_PATH and no fallback $HCD_FALLBACK (run scripts/fetch-wifi-firmware.sh)"; exit 1; }
+  mkdir -p "$(dirname "$HCD_ROOTFS_PATH")"
+  touch "$HCD_ROOTFS_PATH"
+  mount --bind "$HCD_FALLBACK" "$HCD_ROOTFS_PATH"
+  HCD_BIND_MOUNTED=1
+  echo "==> BCM4356A3 HCD missing from rootfs; temporarily bind-mounted fallback from downloads/wifi/"
+fi
+
 # Bind-mount rootfs onto itself if not already active (pacman/mkinitcpio space-check)
 ROOTFS_WAS_MOUNTED=0
+ROOTFS_BIND_MOUNTED=0
 if mountpoint -q "$ROOTFS"; then
   ROOTFS_WAS_MOUNTED=1
 else
   mount --bind "$ROOTFS" "$ROOTFS"
+  ROOTFS_BIND_MOUNTED=1
 fi
 
 arch-chroot "$ROOTFS" /usr/bin/bash -lc "
@@ -113,10 +136,13 @@ arch-chroot "$ROOTFS" /usr/bin/bash -lc "
 cp -f "$HOST_CHROOT_TMP/switch-initramfs.raw" "$TMPDIR_BUILD/initramfs.raw"
 rm -f "$HOST_CHROOT_TMP/switch-initramfs.raw" "$HOST_CHROOT_TMP/mkinitcpio.conf"
 rmdir "$HOST_CHROOT_TMP" 2>/dev/null || true
-if [[ "$QEMU_COPIED" == "1" ]]; then
-  rm -f "$ROOTFS/usr/bin/qemu-aarch64-static"
+if [[ "$HCD_BIND_MOUNTED" == "1" ]]; then
+  umount "$ROOTFS/$HCD_ROOTFS_REL" || umount -l "$ROOTFS/$HCD_ROOTFS_REL" || true
 fi
-if [[ "$ROOTFS_WAS_MOUNTED" == "0" ]]; then
+if [[ "$QEMU_BIND_MOUNTED" == "1" ]]; then
+  umount "$ROOTFS/usr/bin/qemu-aarch64-static" || umount -l "$ROOTFS/usr/bin/qemu-aarch64-static" || true
+fi
+if [[ "$ROOTFS_BIND_MOUNTED" == "1" ]] && [[ "$ROOTFS_WAS_MOUNTED" == "0" ]]; then
   umount "$ROOTFS" || umount -l "$ROOTFS" || true
 fi
 
@@ -143,6 +169,28 @@ if [[ -n "$CHECK_BIN" ]]; then
 else
   echo "WARNING: No ELF binary found in initramfs for architecture check (UNVERIFIED)." >&2
 fi
+
+echo "==> Verifying early-boot firmware inside initramfs"
+for f in \
+  usr/lib/firmware/nvidia/tegra210/xusb.bin \
+  usr/lib/firmware/brcm/BCM4356A3.nintendo,icosa.hcd \
+  usr/lib/firmware/nvidia/gm20b/acr/bl.bin \
+  usr/lib/firmware/nvidia/gm20b/acr/ucode_load.bin \
+  usr/lib/firmware/nvidia/gm20b/gr/fecs_bl.bin \
+  usr/lib/firmware/nvidia/gm20b/gr/fecs_inst.bin \
+  usr/lib/firmware/nvidia/gm20b/gr/fecs_data.bin \
+  usr/lib/firmware/nvidia/gm20b/gr/fecs_sig.bin \
+  usr/lib/firmware/nvidia/gm20b/gr/gpccs_inst.bin \
+  usr/lib/firmware/nvidia/gm20b/gr/gpccs_data.bin \
+  usr/lib/firmware/nvidia/gm20b/gr/sw_ctx.bin \
+  usr/lib/firmware/nvidia/gm20b/gr/sw_nonctx.bin \
+  usr/lib/firmware/nvidia/gm20b/gr/sw_bundle_init.bin \
+  usr/lib/firmware/nvidia/gm20b/pmu/desc.bin \
+  usr/lib/firmware/nvidia/gm20b/pmu/image.bin \
+  usr/lib/firmware/nvidia/gm20b/pmu/sig.bin; do
+  lsinitcpio "$TMPDIR_BUILD/initramfs.raw" | grep -Fxq "$f" || { echo "ERROR: Missing in initramfs: $f"; exit 1; }
+  echo "  OK: $f"
+done
 
 echo "==> Packaging initramfs as U-Boot ramdisk"
 # Armada reference shows "Linux RAMDisk Image (uncompressed)" in header despite zstd payload.

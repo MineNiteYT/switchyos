@@ -1,7 +1,17 @@
 # Bootchain / Boot Artifacts (SwitchyOS, Phase 2)
 
 Target device: Nintendo Switch V1 (Erista, T210, `tegra210-odin`), Hekate/L4T from SD card.
-Boot to login prompt and USB keyboard input on real V1 hardware: **confirmed** (2026-12-26, after adding `bootloader/sys/libsys_minerva.bso` and `bootloader/sys/l4t/*` from Hekate v6.5.6). `/usr/lib/firmware/nvidia/tegra210/xusb.bin` must be included in the initramfs for USB keyboard support (`FILES` in `boot/mkinitcpio.conf`). Other peripherals: **UNVERIFIED**.
+
+Verified on real V1 hardware (2026-12-26, after adding `bootloader/sys/libsys_minerva.bso` and `bootloader/sys/l4t/*` from Hekate v6.5.6):
+- Boot to login prompt
+- USB keyboard input (requires `/usr/lib/firmware/nvidia/tegra210/xusb.bin` in initramfs; `FILES` in `boot/mkinitcpio.conf`)
+- Wi-Fi
+- SSH
+- Automatic fan control under load
+- Battery gauge
+- Charging
+
+Other peripherals/items not listed above: **UNVERIFIED**.
 
 ## Target chain
 hekate (`l4t=1`, `bootloader/sys/libsys_minerva.bso` + `bootloader/sys/l4t/*`)
@@ -61,6 +71,8 @@ Third-party files used from `downloads/armada/extracted/switchroot/armada/`:
 
 Own boot artifacts: `boot/boot.cmd` -> `out/boot/boot.scr`, `boot/mkinitcpio.conf` -> `out/boot/initramfs`, `out/kernel/Image` -> `out/boot/uImage`, `scripts/mk_nx_dtimg.py` -> `out/boot/nx-plat.dtimg`, `boot/hekate-ipl-arch.ini` -> `out/boot/hekate-ipl-arch.ini`.
 
+Initramfs-only rebuild (no rootfs image rebuild): `sudo bash scripts/rebuild-initramfs.sh` regenerates `out/boot/initramfs` (and updates its checksum in `out/SHA256SUMS` when present). It uses `build/rootfs` + `boot/mkinitcpio.conf`, bind-mounts `qemu-aarch64-static` temporarily when needed, and if `build/rootfs/usr/lib/firmware/brcm/BCM4356A3.nintendo,icosa.hcd` is missing it temporarily bind-mounts `downloads/wifi/BCM4356A3.hcd` from the verified fetch output (no persistent write to `build/rootfs`, no firmware committed to git).
+
 `mkimage -l` Armada reference vs. our parameters:
 - `uImage`: `AArch64 Linux Kernel Image (uncompressed)`, `80200000`/`80200000` -> `-A arm64 -T kernel -C none -a 0x80200000 -e 0x80200000`.
 - `initramfs`: `AArch64 Linux RAMDisk Image (uncompressed)`, `00000000`/`00000000`, zstd-cpio payload -> `-A arm64 -T ramdisk -C none` (header like reference, payload zstd).
@@ -81,6 +93,6 @@ Applied: `0001,0002,0003,0004,0005,0006+0007,0008,0009,0012,0013,0014,0015,0016`
 Excluded: `0010,0011` (GPU debug / Phase 4). `0006` is debug-only but required context for functional `0007` (DSI host-trigger clear).
 
 ## Verified and open hardware items
-Confirmed on real V1 hardware: Hekate v6.5.6 (Minerva/L4T sys modules) + Armada `bl31.bin`/`bl33.bin` with our `boot.scr`/`uImage`/`initramfs`/`nx-plat.dtimg` and ext4 rootfs `LABEL=SWR-ARCH` boots to the login prompt; USB keyboard input works when `xusb.bin` is in the initramfs.
+Confirmed on real V1 hardware (2026-12-26): Hekate v6.5.6 (Minerva/L4T sys modules) + Armada `bl31.bin`/`bl33.bin` with our `boot.scr`/`uImage`/`initramfs`/`nx-plat.dtimg` and ext4 rootfs `LABEL=SWR-ARCH` boots to the login prompt; USB keyboard input works when `xusb.bin` is in the initramfs; Wi-Fi works; SSH works; automatic fan control works under load; battery gauge works; charging works.
 
-Open (UNVERIFIED): Ext4 caps/ACLs in the final image, BCM4356 WLAN/BT firmware (see `docs/wifi.md`), LSE behavior of final installed packages, suspend/resume, JumpLink `0011` (GPU) deferred, other peripherals.
+Open (UNVERIFIED): Ext4 caps/ACLs in the final image, LSE behavior of final installed packages, suspend/resume, Bluetooth end-to-end pairing/function (firmware packaging documented in `docs/wifi.md`; runtime verification still UNVERIFIED), GPU/graphics userspace beyond boot (nouveau GM20B firmware packaged; runtime verification still UNVERIFIED), JumpLink `0011` deferred, other peripherals not listed as verified.

@@ -33,8 +33,7 @@ repository (`downloads/`, `out/` and `build/` are gitignored).
   plus x86/other-board `.txt` files. There is no `nintendo,icosa` NVRAM and no
   `BCM4356A3.hcd`. The generic `.bin` is built for the 4356a2 ROM, not the Switch's
   4356A3; together with the missing Switch NVRAM this is the most likely cause of the
-  "firmware is dead" message. **UNVERIFIED** on real V1 hardware until tested with the
-  Switch-specific files listed below.
+  "firmware is dead" message. **Wi-Fi on real V1 hardware is now user-verified as working** after installing the verified Armada firmware set; Bluetooth runtime pairing/function remains **UNVERIFIED**.
 
 ## File matrix
 

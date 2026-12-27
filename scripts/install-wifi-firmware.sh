@@ -49,6 +49,10 @@ resolve_path() {
 need_cmd findmnt
 need_cmd install
 
+if [[ "${EUID:-$(id -u)}" -ne 0 ]]; then
+  die "Run this script with sudo/root (it installs files owned by root into the mounted rootfs)"
+fi
+
 ROOTFS_MOUNT="$(resolve_path "$1")" || die "Mountpoint does not exist or is not accessible: $1"
 
 # Refuse obvious unsafe targets
