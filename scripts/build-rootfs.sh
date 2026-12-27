@@ -24,6 +24,13 @@ EXPECTED_FPR="68B3537F39A313B3E574D06777193F152BDBE6A6"
 KREL_FILE="$OUT/BUILDINFO"
 LOGO="$ROOT/SwitchyOS Tux.png"
 LOGO_SHA256="0ebac020b2d315357fc2dc9b7c4c1534be1a9b0e8255b58c34fdb0fbacbbc30d"
+FASTFETCH_CONFIG="$ROOT/config/fastfetch/config.jsonc"
+WIFI_FW_DIR="$ROOT/downloads/wifi"
+# Verified Armada BCM4356A3 firmware SHA-256 (scripts/fetch-wifi-firmware.sh, docs/wifi.md)
+SHA_BIN="ce4ed5a7389634c37c1920b0d70e12c4be17e43cc6f191800240c3aa02e20ca2"
+SHA_CLM="8107aa3926c7a4ec35d8a0c508d5b563fa8b0b4a146aa912d6f3b2b4c06c1e4f"
+SHA_NVRAM="b9904e46adf3fed5c45f4d490c907ad5729f253a165d2690546d8882cdca6e11"
+SHA_HCD="761a2c26f2bce5b0c4ed6efa8a3dc07e0ccea1dcd284e82cbfdb421907d27cab"
 
 need() { command -v "$1" >/dev/null 2>&1 || { echo "MISSING: $1" >&2; exit 1; }; }
 
@@ -164,7 +171,8 @@ arch-chroot "$ROOTFS" /usr/bin/bash -lc '
   pacman -S --noconfirm --needed \
     sudo networkmanager openssh linux-firmware \
     xorg-server xorg-xinit xorg-xrandr xfce4 lightdm lightdm-gtk-greeter \
-    network-manager-applet noto-fonts
+    network-manager-applet noto-fonts \
+    fastfetch chafa imagemagick
 '
 rc=$?
 set -e
@@ -176,7 +184,8 @@ if [[ $rc -ne 0 ]]; then
     pacman -S --noconfirm --needed --disable-sandbox \
       sudo networkmanager openssh linux-firmware \
       xorg-server xorg-xinit xorg-xrandr xfce4 lightdm lightdm-gtk-greeter \
-      network-manager-applet noto-fonts
+      network-manager-applet noto-fonts \
+      fastfetch chafa imagemagick
   '
 fi
 # Stop any remaining pacman-gpg processes
@@ -193,6 +202,31 @@ arch-chroot "$ROOTFS" /usr/bin/bash -lc '
   ls /usr/lib/firmware/brcm/brcmfmac4356-pcie* 2>/dev/null | sed -n "1,10p" || echo "NOTE: brcmfmac4356-pcie not found (possibly board-specific/UNVERIFIED)"
   ls /usr/lib/firmware/brcm/BCM4356A3.hcd 2>/dev/null || echo "NOTE: BCM4356A3.hcd not found (proprietary/board-specific, UNVERIFIED)"
 '
+
+# --- Install verified Wi-Fi/BT firmware from downloads/wifi/ (names/checks as in install-wifi-firmware.sh) ---
+# No firmware is committed to git (downloads/ is gitignored); run scripts/fetch-wifi-firmware.sh first.
+echo "==> Installing verified BCM4356A3 Wi-Fi/BT firmware from downloads/wifi/"
+check_fw() {
+  local src="$1" expected="$2" actual
+  [[ -f "$src" && -s "$src" ]] || { echo "Missing/empty firmware: $src (run scripts/fetch-wifi-firmware.sh first)" >&2; exit 1; }
+  actual="$(sha256sum "$src" | awk '{print $1}')"
+  [[ "$actual" == "$expected" ]] || { echo "SHA256 mismatch for $src: $actual != $expected" >&2; exit 1; }
+  echo "  OK SHA256: $(basename "$src")"
+}
+check_fw "$WIFI_FW_DIR/brcmfmac4356-pcie.bin"      "$SHA_BIN"
+check_fw "$WIFI_FW_DIR/brcmfmac4356-pcie.clm_blob" "$SHA_CLM"
+check_fw "$WIFI_FW_DIR/brcmfmac4356A3-pcie.txt"    "$SHA_NVRAM"
+check_fw "$WIFI_FW_DIR/BCM4356A3.hcd"              "$SHA_HCD"
+
+install -d -m 0755 "$ROOTFS/usr/lib/firmware/brcm"
+install -o root -g root -m 0644 "$WIFI_FW_DIR/brcmfmac4356-pcie.bin" \
+  "$ROOTFS/usr/lib/firmware/brcm/brcmfmac4356-pcie.nintendo,icosa.bin"
+install -o root -g root -m 0644 "$WIFI_FW_DIR/brcmfmac4356-pcie.clm_blob" \
+  "$ROOTFS/usr/lib/firmware/brcm/brcmfmac4356-pcie.nintendo,icosa.clm_blob"
+install -o root -g root -m 0644 "$WIFI_FW_DIR/brcmfmac4356A3-pcie.txt" \
+  "$ROOTFS/usr/lib/firmware/brcm/brcmfmac4356-pcie.nintendo,icosa.txt"
+install -o root -g root -m 0644 "$WIFI_FW_DIR/BCM4356A3.hcd" \
+  "$ROOTFS/usr/lib/firmware/brcm/BCM4356A3.nintendo,icosa.hcd"
 
 # --- Install own kernel modules + depmod (without breaking /lib) ---
 echo "==> Installing own kernel modules ($KREL)"
@@ -267,6 +301,10 @@ echo "==> Configuring X11 (German layout, DSI-1 rotate) and LightDM"
 ACTUAL_LOGO_SHA256="$(sha256sum "$LOGO" | awk '{print $1}')"
 [[ "$ACTUAL_LOGO_SHA256" == "$LOGO_SHA256" ]] || { echo "Logo SHA256 mismatch: $ACTUAL_LOGO_SHA256" >&2; exit 1; }
 install -Dm644 "$LOGO" "$ROOTFS/usr/share/pixmaps/SwitchyOS-Tux.png"
+# System-wide fastfetch config (/etc/xdg/fastfetch/config.jsonc; verified in fastfetch
+# upstream FFPlatform_unix.c / fastfetch.c --list-config-paths). User config wins.
+[[ -f "$FASTFETCH_CONFIG" ]] || { echo "Missing: $FASTFETCH_CONFIG" >&2; exit 1; }
+install -Dm644 "$FASTFETCH_CONFIG" "$ROOTFS/etc/xdg/fastfetch/config.jsonc"
 arch-chroot "$ROOTFS" /usr/bin/bash -lc '
   set -euo pipefail
   mkdir -p /etc/X11/xorg.conf.d /etc/lightdm
@@ -312,6 +350,8 @@ echo "== NetworkManager =="
 QEMU_CPU=cortex-a57 qemu-aarch64-static -L "$ROOTFS" "$ROOTFS/usr/bin/NetworkManager" --version | sed -n '1p'
 echo "== Xorg =="
 QEMU_CPU=cortex-a57 qemu-aarch64-static -L "$ROOTFS" "$ROOTFS/usr/bin/Xorg" -version | sed -n '1p'
+echo "== fastfetch =="
+QEMU_CPU=cortex-a57 qemu-aarch64-static -L "$ROOTFS" "$ROOTFS/usr/bin/fastfetch" --version | sed -n '1p'
 
 echo "== LSE static test (must be SIGILL under cortex-a57) =="
 TMPTEST="$(mktemp -d)"

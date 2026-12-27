@@ -37,6 +37,29 @@ desktop packages is still **UNVERIFIED**.
   needs a world-readable path under `/usr/share`). Greeter rendering of the logo
   on V1 is **UNVERIFIED**.
 
+## `fastfetch`
+Packages `fastfetch`, `chafa` (needed for `logo.type = "chafa"` via `libchafa`)
+and `imagemagick` are installed. System-wide config is
+`/etc/xdg/fastfetch/config.jsonc` (source: `config/fastfetch/config.jsonc`),
+verified against fastfetch upstream `src/common/impl/FFPlatform_unix.c`
+(`getConfigDirs` adds `FASTFETCH_TARGET_DIR_ETC "/xdg/"`, i.e. `/etc/xdg/`,
+before `FASTFETCH_TARGET_DIR_ETC "/"`), `src/fastfetch.c`
+(`--list-config-paths`) and `doc/json_schema.json` (`logo.type: "chafa"`,
+`logo.source`, `logo.width`, `logo.padding`). A user config in
+`~/.config/fastfetch/config.jsonc` takes precedence over the system-wide one.
+The config sets:
+
+```jsonc
+"logo": {
+  "type": "chafa",
+  "source": "/usr/share/pixmaps/SwitchyOS-Tux.png",
+  "width": 36,
+  "padding": { "right": 2 }
+}
+```
+
+Actual terminal rendering of the logo on V1 is **UNVERIFIED**.
+
 ## Rendering note
 "Software rendering" is expected while nouveau is disabled via
 `nouveau.modeset=0` (`docs/boot.md`); the kernel has `CONFIG_DRM_TEGRA=y` for
