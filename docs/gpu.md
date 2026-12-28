@@ -15,6 +15,12 @@ nouveau enabled, `loglevel=8`, 15 GM20B firmware files in `boot-gpu/initramfs`):
   `fifo: fault READ ... reason PTE` for `kwin_wayland`, followed by
   `channel killed`; KWin hangs.
 - **Xorg and Weston segfault in `libgallium`** when using the `tegra` GL driver.
+- **Stage K1 hardware test (2026-12-28):** with kernel `7.4.0-rc1-gpu+`
+  (baseline + 14 JumpLink patches + Armada `0013`/`0014`/`0015` +
+  `CONFIG_SECURITY_LANDLOCK=y`), `kwin_wayland` still produces the same
+  `fifo: fault READ ... reason PTE` (followed by `channel killed`). K1 does
+  **not** fix the PTE fault; Armada's GRAPH_UNITS, GM20B PTIMER and PMU-WPR
+  fixes are not sufficient on V1.
 
 Interpretation (hypothesis, **UNVERIFIED**): two distinct failure domains are
 visible. The `libgallium`/`tegra` segfault is a user-space Mesa bug matching
@@ -337,8 +343,93 @@ sudo install -m 644 out/boot-gpu/initramfs      /mnt/switchyos-sd/switchroot/arc
 # boot.scr from out/boot-gpu/boot.scr can be reused unchanged
 ```
 
-Hardware test of K1 is **UNVERIFIED**; the working `[SwitchyOS]` entry is
-unchanged.
+Hardware test result (2026-12-28, V1): **K1 did not fix the PTE fault** —
+`kwin_wayland` with `7.4.0-rc1-gpu+` still logs `fifo: fault READ ... reason PTE`.
+The working `[SwitchyOS]` entry is unchanged; next isolation step is user-space
+Mesa (`/opt/mesa-switch`, see §4.6).
+
+### 4.6 Patched Mesa build plan (report only, build NOT started)
+
+Goal: build Armada's Mesa 26.3.1 + its 64 Switch patches for aarch64 and install
+**only** under `/opt/mesa-switch` on the target rootfs. The system Mesa
+(ALARM `mesa 1:26.3.3-1`) must stay untouched because both Hekate entries share
+the `SWR-ARCH` rootfs.
+
+Source and provenance (verified):
+- `https://archive.mesa3d.org/mesa-26.3.1.tar.xz`, SHA256
+  `4e4e438eac7b840a9383988cbb7c08dad8041da544b9319fc26d319fa7348961`
+  (matches `packages/mesa/BASE.env`).
+- 64 patches from Armada `https://github.com/ETCHDEV/armada` branch
+  `nintendo-switch`, release `switch-2026.12.08`,
+  `devices/nintendo-switch/packages/mesa/patches/` (upstream commits pinned in
+  `PATCHES.md`, vendored copies planned under `patches/armada-mesa/` with
+  self-computed SHA256 checks).
+
+Build strategy — **cross-compile on x86_64, not QEMU**:
+- Host already has `meson 1.13.1`, `ninja 1.13.2`,
+  `aarch64-linux-gnu-gcc/g++ 16.2.0`, `bison`, `flex`, `wayland-scanner`,
+  `glslangValidator`, `spirv-as`, `clang 23.1` / `libclang.so.23.1`,
+  `pkg-config 3.0.11`, `rustc 1.98.1`. QEMU exists but is slower and risks
+  build-host contamination; cross-compiling is reliable if an aarch64 sysroot
+  with dev files is supplied.
+- Missing host-side items (user-level, **no sudo**): `python3-mako`
+  (`pip install --user mako`), `rustup target add aarch64-unknown-linux-gnu`,
+  `cargo install bindgen-cli` (≥ 0.71.1, excluding 0.72.0/0.73.0/0.73.1),
+  plus `LIBCLANG_PATH=/usr/lib`.
+- aarch64 sysroot: extract selected official Arch Linux ARM `extra`/`core`
+  packages (versions from `https://ca.us.mirror.archlinuxarm.org/aarch64/extra/extra.db.tar.gz`
+  and `.../core/core.db.tar.gz`, GPG-verified against the ALARM key
+  `68B3537F39A313B3E574D06777193F152BDBE6A6`) into `build/mesa-sysroot/`
+  (gitignored). Needed dev packages: `libdrm 2.4.134-1`, `libglvnd 1.7.1-1`,
+  `libx11 1.8.14-1`, `libxcb 1.17.0-1`, `libxdamage 1.1.7-1`,
+  `libxext 1.3.7-1`, `libxfixes 6.0.2-1`, `libxshmfence 1.3.3-1`,
+  `libxxf86vm 1.1.7-1`, `wayland 1.26.0-1`, `wayland-protocols 1.50-1`,
+  `vulkan-headers 1:1.4.370.0-1`, `vulkan-icd-loader 1.4.370.0-1`,
+  `libunwind 1.8.3-1`, `zlib 1:1.4-1`, `zstd 1.6.0-1`, `expat 2.11.0-1`,
+  `libelf 0.197-1` (plus transitive runtime libs as needed).
+- Meson cross file (`aarch64-linux-gnu-gcc/g++`, `sys_root=build/mesa-sysroot`,
+  `pkg_config_libdir` pointing into the sysroot, Rust target
+  `aarch64-unknown-linux-gnu` with
+  `CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc`;
+  host `wayland-scanner`, `bison`, `flex`, `bindgen`).
+- Meson options: `--prefix=/opt/mesa-switch --libdir=lib`,
+  `-Dgallium-drivers=nouveau,tegra,zink`, `-Dvulkan-drivers=nouveau`,
+  `-Dplatforms=x11,wayland`, `-Dglx=dri -Degl=enabled -Dgbm=enabled`,
+  `-Dglvnd=enabled -Dglvnd-vendor-name=switchyos`, `-Dllvm=disabled`,
+  `-Dteflon=false -Dspirv-tools=disabled -Dvideo-codecs=`,
+  `-Dgallium-va=disabled -Dlmsensors=disabled -Dvalgrind=disabled`,
+  `-Dlibunwind=disabled` (trim as meson requires). Rust/nak is required by NVK
+  in Mesa 26.3.1; `venus-protocol` is not needed (no virtio-vk).
+- Install via `DESTDIR="$ROOT/build/mesa-switch-stage"` into
+  `build/mesa-switch-stage/opt/mesa-switch` (never host `/opt`), then package
+  as `out/mesa-switch.tar.xz` for transfer to the Switch's `SWR-ARCH` rootfs.
+
+Per-session wrapper (`scripts/mesa-switch-env.sh`, to be created):
+- `LD_LIBRARY_PATH=/opt/mesa-switch/lib`
+- `__EGL_VENDOR_LIBRARY_FILENAMES=/opt/mesa-switch/share/glvnd/egl_vendor.d/50_switchyos.json`
+  (libglvnd 1.7.1 supports `__EGL_VENDOR_LIBRARY_DIRS` /
+  `__EGL_VENDOR_LIBRARY_FILENAMES`; verified on host libEGL.so.1)
+- `__GLX_VENDOR_LIBRARY_NAME=switchyos` (selects `libGLX_switchyos.so.0`)
+- `GBM_BACKEND=/opt/mesa-switch/lib/gbm/dri_gbm.so`
+- `VK_ICD_FILENAMES=/opt/mesa-switch/share/vulkan/icd.d/nouveau_icd.aarch64.json`
+  (`VK_DRIVER_FILES` for newer loaders)
+- `LIBGL_DRIVERS_PATH=/opt/mesa-switch/lib/dri`, `NVK_I_WANT_A_BROKEN_VULKAN_DRIVER=1`
+  (harmless even with patch `1075`)
+
+Disk space: 98 GiB free on `/home`, 7.3 GiB free on `/tmp`. Estimated need
+~2–3 GiB (88 MiB tarball, ~650 MiB extracted source, ~150 MiB sysroot,
+~1–1.5 GiB cross build, ~60–100 MiB staged install/tar).
+
+Sudo commands (all run by the user, none by the assistant):
+- None for downloading/verifying ALARM packages, cross-building or staging.
+- `sudo cp -a build/mesa-switch-stage/opt/mesa-switch /mnt/switchyos/opt/`
+  after mounting the `SWR-ARCH` ext4 rootfs (or equivalent install on the
+  live Switch). Optional: `sudo pacman -S python-mako` instead of
+  `pip install --user mako`.
+
+Open: exact generated filenames (`50_switchyos.json`, `nouveau_icd.aarch64.json`)
+and whether the 64 patches apply cleanly to pristine 26.3.1 with `patch -p1`
+are **UNVERIFIED** until the build is run.
 
 ### 4.5 Stage 3 — decision criteria and promotion gate
 
