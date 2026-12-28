@@ -245,13 +245,16 @@ On unpatched Mesa, case E variables are ignored (**UNVERIFIED** whether
 Build alternate kernel image(s) with the additional patches, and copy the
 resulting `uImage` **only** to SD `/switchroot/arch-gpu/uImage`. Keep the
 current working `uImage` in `/switchroot/arch/uImage` untouched. Reuse the
-existing `out/boot-gpu/boot.scr` and `initramfs` (same kernel release if the
-config is unchanged; otherwise regenerate `--gpu` initramfs for that release).
+existing `out/boot-gpu/boot.scr`; **regenerate the `--gpu` initramfs** whenever
+the kernel release changes, because `mkinitcpio -k <KREL>` pulls modules from
+`/usr/lib/modules/<KREL>` and `brcmfmac` is a module (without matching modules
+there is no Wi-Fi/SSH after boot).
 
 Ordered candidates, one variable at a time:
 
 1. **K0:** current kernel — baseline reproduces the KWin PTE fault.
-2. **K1 (recommended first):** Armada `0013` + `0014` + `0015` in that order.
+2. **K1 (implemented, see 4.4.1):** baseline + current 14 JumpLink patches +
+   Armada `0013` + `0014` + `0015` in that order + `CONFIG_SECURITY_LANDLOCK=y`.
    - `0013` fixes NVK's 0-TPC GRAPH_UNITS/TLS sizing (directly relevant to
      NVK as first GPU client).
    - `0014` fixes the 1.6276× slow PTIMER so FIFO/runlist/channel-kill timeouts
@@ -275,6 +278,67 @@ Weston case A/B and the KWin repro; record whether `reason PTE` / `channel
 killed` appears. K1 is expected to be sufficient for the `tegra`/`libgallium`
 crash? **No** — that specific crash is user-space Mesa (`1001`), so Stage 1
 case C should still segfault on unpatched Mesa even with K1.
+
+#### 4.4.1 Stage K1 implementation (built, 2026-12-28)
+
+`scripts/build-kernel-gpu.sh` builds K1 completely separately from the normal
+kernel: work tree `build/kernel-gpu/`, output `out/kernel-gpu/`. It never writes
+to `out/kernel/` or `out/boot/`.
+
+- Baseline: `07e0c419b9f53fd74c82cf918dab939e45484f73` (`nx/v7.4`), plus the
+  same 14 JumpLink patches as `scripts/build-kernel.sh` (BASE
+  `95b2e311b03c361c064c0d557e4f60a7405d20eb`, `nx-7.4`).
+- Armada `0013`/`0014`/`0015` vendored in `patches/armada-gpu/`, SHA256-checked
+  by the build script against Armada release `switch-2026.12.08`:
+  - `0013`: `1b6a17ea479ff1ed764476c279b0feb4962030c31c43ca33ce6e448544181a27`
+    (`https://github.com/mojyack/linux/commit/f3d7307618648da41de8c74b5e1f8fce31d5e81d`)
+  - `0014`: `6e128d0acc0289ba1167ba47d540952ea152e5a439c9e991b14f86a47927adc2`
+    (`https://github.com/mojyack/linux/commit/adccd1c895185dd10b13ecfe7d1beea28523ec81`)
+  - `0015`: `eda8c4aa3d43dd577cc66a4062913f80f02932271a08454743570273d4e8d0c6`
+    (`https://github.com/mojyack/linux/commit/8a76ac3be7aab2730460a78cce595f5762184deb`)
+- Config: `CONFIG_LOCALVERSION="-gpu"`, `CONFIG_LOCALVERSION_AUTO` disabled,
+  `CONFIG_SECURITY_LANDLOCK=y`, `landlock` in `CONFIG_LSM`,
+  `CONFIG_GPIO_SHARED_PROXY=y`, `CONFIG_DRM_NOUVEAU=y`. `make kernelrelease`
+  returns `7.4.0-rc1-gpu+` (`+` from the dirty patched git tree); all -gpu
+  modules therefore live in `/usr/lib/modules/7.4.0-rc1-gpu+/`.
+- Built artifacts in `out/kernel-gpu/`: `Image`, `uImage`, `tegra210-odin.dtb`,
+  `nx-plat.dtimg`, `config`, `modules-7.4.0-rc1-gpu+.tar`, `BUILDINFO`,
+  `SHA256SUMS` (all self-computed; see `out/kernel-gpu/SHA256SUMS`).
+
+Module matching and initramfs:
+
+- `scripts/install-gpu-modules.sh <rootfs-mountpoint>` (run with `sudo`) installs
+  only `out/kernel-gpu/modules-7.4.0-rc1-gpu+.tar` into
+  `<mount>/usr/lib/modules/7.4.0-rc1-gpu+/` (drops host `build`/`source`
+  symlinks, runs `depmod -b`, verifies `brcmfmac.ko` in `modules.dep`),
+  and refuses non-`SWR-ARCH`/non-ext4 mounts or existing version directories.
+  Existing modules (including `/usr/lib/modules/7.4.0-rc1-g07e0c419b9f5-dirty`)
+  are never modified; `/lib -> usr/lib` is preserved.
+- `scripts/rebuild-initramfs.sh --gpu` now reads `out/kernel-gpu/BUILDINFO`
+  and temporarily bind-mounts the -gpu modules into `build/rootfs` for
+  `mkinitcpio -k 7.4.0-rc1-gpu+`; `build/rootfs` is not persistently modified.
+  Normal `scripts/rebuild-initramfs.sh` is unchanged.
+
+User sudo steps (assumes the SD ext4 rootfs `SWR-ARCH` is mounted at
+`/mnt/switchyos`; the shared rootfs is used by both Hekate entries):
+
+```bash
+# 1. Install -gpu modules into the shared SWR-ARCH rootfs (brcmfmac -> Wi-Fi/SSH)
+sudo bash scripts/install-gpu-modules.sh /mnt/switchyos
+
+# 2. Rebuild ONLY the GPU-test initramfs for 7.4.0-rc1-gpu+
+sudo bash scripts/rebuild-initramfs.sh --gpu
+
+# 3. Copy GPU-test boot files to SD FAT32 /switchroot/arch-gpu/ ONLY
+#    (keep /switchroot/arch/* untouched: normal entry stays on the old kernel)
+sudo install -m 644 out/kernel-gpu/uImage       /mnt/switchyos-sd/switchroot/arch-gpu/uImage
+sudo install -m 644 out/kernel-gpu/nx-plat.dtimg /mnt/switchyos-sd/switchroot/arch-gpu/nx-plat.dtimg
+sudo install -m 644 out/boot-gpu/initramfs      /mnt/switchyos-sd/switchroot/arch-gpu/initramfs
+# boot.scr from out/boot-gpu/boot.scr can be reused unchanged
+```
+
+Hardware test of K1 is **UNVERIFIED**; the working `[SwitchyOS]` entry is
+unchanged.
 
 ### 4.5 Stage 3 — decision criteria and promotion gate
 

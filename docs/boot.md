@@ -207,6 +207,8 @@ Reference: https://github.com/JumpLink/linux-nx, branch `nx-7.4`, head `95b2e311
 Applied: `0001,0002,0003,0004,0005,0006+0007,0008,0009,0012,0013,0014,0015,0016`.
 Excluded: `0010,0011` (GPU debug / Phase 4). `0006` is debug-only but required context for functional `0007` (DSI host-trigger clear).
 
+Isolated GPU-test kernel (stage K1, see `docs/gpu.md` §4.4.1): `scripts/build-kernel-gpu.sh` builds the same baseline + patch set plus Armada `0013`/`0014`/`0015` and `CONFIG_SECURITY_LANDLOCK=y`, with `CONFIG_LOCALVERSION="-gpu"` into `out/kernel-gpu/` (`7.4.0-rc1-gpu+`). It never overwrites `out/kernel/` or `out/boot/`. `scripts/install-gpu-modules.sh` installs its modules into a mounted `SWR-ARCH` rootfs in a separate version directory, and `scripts/rebuild-initramfs.sh --gpu` builds the matching GPU-test initramfs. Hardware verification is **UNVERIFIED**.
+
 ## Verified and open hardware items
 Confirmed on real V1 hardware (2026-12-26): Hekate v6.5.6 (Minerva/L4T sys modules) + Armada `bl31.bin`/`bl33.bin` with our `boot.scr`/`uImage`/`initramfs`/`nx-plat.dtimg` and ext4 rootfs `LABEL=SWR-ARCH` boots to the login prompt; USB keyboard input works when `xusb.bin` is in the initramfs; Wi-Fi works; SSH works; automatic fan control works under load; battery gauge works; charging works.
 

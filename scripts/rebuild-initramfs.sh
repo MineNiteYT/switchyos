@@ -7,7 +7,10 @@ set -euo pipefail
 #
 # What it does:
 #   - default: regenerates out/boot/initramfs from build/rootfs + boot/mkinitcpio.conf
+#     using the normal kernel release from out/kernel/BUILDINFO
 #   - --gpu: regenerates out/boot-gpu/initramfs from boot/mkinitcpio-gpu.conf
+#     using the -gpu kernel release and modules from out/kernel-gpu/ (temporary
+#     bind mount into the chroot; build/rootfs is not modified persistently)
 #     (isolated GPU-test entry; leaves the working out/boot/initramfs untouched)
 #   - updates the corresponding out/SHA256SUMS entry (if present)
 #
@@ -27,6 +30,8 @@ BUILD="$ROOT/build"
 ROOTFS="$BUILD/rootfs"
 KDIR="$OUT/kernel"
 KINFO="$KDIR/BUILDINFO"
+KDIR_GPU="$OUT/kernel-gpu"
+KINFO_GPU="$KDIR_GPU/BUILDINFO"
 WIFI_FW_DIR="$ROOT/downloads/wifi"
 HCD_NAME="BCM4356A3.nintendo,icosa.hcd"
 HCD_DOWNLOAD_NAME="BCM4356A3.hcd"
@@ -47,11 +52,8 @@ path_has_mounts() {
   findmnt -rn -o TARGET | awk -v p="$dir" '$0 == p || index($0, p"/") == 1 { found=1 } END { exit !found }'
 }
 
-for c in arch-chroot mkimage lsinitcpio file sha256sum findmnt mountpoint awk sed mount umount; do need "$c"; done
+for c in arch-chroot mkimage lsinitcpio file sha256sum findmnt mountpoint awk sed mount umount tar depmod; do need "$c"; done
 
-[[ -f "$KINFO" ]] || die "Missing: $KINFO (kernel must be built first)"
-KREL="$(grep '^KERNEL_RELEASE=' "$KINFO" | cut -d= -f2-)"
-[[ -n "$KREL" ]] || die "Could not read KERNEL_RELEASE from $KINFO"
 [[ -d "$ROOTFS" ]] || die "Missing: $ROOTFS (run sudo scripts/build-rootfs.sh)"
 BASE_FW=(
   usr/lib/firmware/nvidia/tegra210/xusb.bin
@@ -82,18 +84,28 @@ case "$MODE" in
     BOOT_OUT="$OUT/boot"
     SUMS_KEY="boot/initramfs"
     EXTRA_FW=()
+    KINFO_USE="$KINFO"
     ;;
   --gpu)
     MKINITCPIOCONF="$ROOT/boot/mkinitcpio-gpu.conf"
     BOOT_OUT="$OUT/boot-gpu"
     SUMS_KEY="boot-gpu/initramfs"
     EXTRA_FW=("${GPU_FW[@]}")
+    KINFO_USE="$KINFO_GPU"
     ;;
   *)
     die "Usage: $0 [--gpu]"
     ;;
 esac
 [[ -f "$MKINITCPIOCONF" ]] || die "Missing: $MKINITCPIOCONF"
+[[ -f "$KINFO_USE" ]] || die "Missing: $KINFO_USE (kernel must be built first)"
+KREL="$(grep '^KERNEL_RELEASE=' "$KINFO_USE" | cut -d= -f2-)"
+[[ -n "$KREL" ]] || die "Could not read KERNEL_RELEASE from $KINFO_USE"
+if [[ "$MODE" == "--gpu" ]]; then
+  [[ "$KREL" == *-gpu* ]] || die "Expected -gpu kernel release in $KINFO_USE, got '$KREL'"
+  GPU_MODULES_TAR="$KDIR_GPU/modules-${KREL}.tar"
+  [[ -f "$GPU_MODULES_TAR" ]] || die "Missing: $GPU_MODULES_TAR (run scripts/build-kernel-gpu.sh first)"
+fi
 
 if path_has_mounts "$ROOTFS"; then
   echo "ABORT: Active mounts under $ROOTFS:" >&2
@@ -116,11 +128,19 @@ HCD_PLACEHOLDER=0
 ROOTFS_BIND_MOUNTED=0
 CHROOT_TMP_MOUNTED=0
 ROOTFS_WAS_MOUNTED=0
+GPU_MOD_BIND_MOUNTED=0
+GPU_MOD_PLACEHOLDER=0
 HOST_CHROOT_TMP=""
 
 cleanup() {
   set +e
   # Unmount in reverse order of mounting.
+  if [[ "$GPU_MOD_BIND_MOUNTED" == "1" ]]; then
+    umount "$ROOTFS/usr/lib/modules/$KREL" 2>/dev/null || umount -l "$ROOTFS/usr/lib/modules/$KREL" 2>/dev/null || true
+  fi
+  if [[ "$GPU_MOD_PLACEHOLDER" == "1" ]]; then
+    rmdir "$ROOTFS/usr/lib/modules/$KREL" 2>/dev/null || true
+  fi
   if [[ "$CHROOT_TMP_MOUNTED" == "1" && -n "$HOST_CHROOT_TMP" ]]; then
     umount "$HOST_CHROOT_TMP" 2>/dev/null || umount -l "$HOST_CHROOT_TMP" 2>/dev/null || true
   fi
@@ -153,6 +173,29 @@ if mountpoint -q "$ROOTFS"; then
 else
   mount --bind "$ROOTFS" "$ROOTFS"
   ROOTFS_BIND_MOUNTED=1
+fi
+
+# For --gpu: mkinitcpio -k <KREL>-gpu must find modules for that exact release.
+# Stage them from out/kernel-gpu/modules-<KREL>.tar and bind-mount into the
+# chroot temporarily, so build/rootfs and all existing module versions stay untouched.
+if [[ "$MODE" == "--gpu" ]]; then
+  GPU_MOD_STAGE="$TMPDIR_BUILD/gpu-modules"
+  mkdir -p "$GPU_MOD_STAGE"
+  tar --numeric-owner -xpf "$GPU_MODULES_TAR" -C "$GPU_MOD_STAGE"
+  STAGED_MOD_DIR="$GPU_MOD_STAGE/lib/modules/$KREL"
+  [[ -d "$STAGED_MOD_DIR" ]] || die "Could not find lib/modules/$KREL in $GPU_MODULES_TAR"
+  rm -f "$STAGED_MOD_DIR/build" "$STAGED_MOD_DIR/source"
+  depmod -b "$GPU_MOD_STAGE" "$KREL"
+  [[ -f "$STAGED_MOD_DIR/modules.dep" ]] || die "depmod failed for staged $KREL modules"
+  CHROOT_MOD_DIR="$ROOTFS/usr/lib/modules/$KREL"
+  if [[ -e "$CHROOT_MOD_DIR" ]]; then
+    die "Refusing to overwrite existing $CHROOT_MOD_DIR in build/rootfs"
+  fi
+  mkdir -p "$CHROOT_MOD_DIR"
+  GPU_MOD_PLACEHOLDER=1
+  mount --bind "$STAGED_MOD_DIR" "$CHROOT_MOD_DIR"
+  GPU_MOD_BIND_MOUNTED=1
+  echo "==> Temporarily bind-mounted $KREL modules from $GPU_MODULES_TAR"
 fi
 
 # qemu-aarch64-static must be available inside chroot for mkinitcpio hooks.
