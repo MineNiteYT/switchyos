@@ -61,11 +61,18 @@ SwitchyOS logo instead of live chafa rendering:
 }
 ```
 
-Source file: `config/fastfetch/SwitchyOS-logo.txt` (150x75 ASCII, 11325 bytes,
-SHA-256 `dc15a244780d19ce0da8aee594b102e9c2b63924fdad2e371290f28013d5ec5f`),
-installed with a SHA-256 check in `scripts/build-rootfs.sh`.
-Actual terminal rendering of the logo on V1 (including fit of the 150x75 art in
-the Switch terminal) is **UNVERIFIED**.
+Source file: `config/fastfetch/SwitchyOS-logo.txt` (80x40 monochrome ASCII,
+2668 bytes, SHA-256
+`580eb9d59eec743c320b6c339acc84ac5635e007dbb1fb4dbc9259f949118d93`),
+installed with a SHA-256 check in `scripts/build-rootfs.sh`. Generated from
+`SwitchyOS Tux.png` (SHA-256
+`0ebac020b2d315357fc2dc9b7c4c1534be1a9b0e8255b58c34fdb0fbacbbc30d`):
+alpha-composited on white, cropped to the non-white bounding box, resized to
+80x40 (LANCZOS), mapped to the 10-level ramp ` .:-=+*#%@` with contrast 1.35
+and gamma 0.85, spaces for background instead of dot padding. This keeps Tux
+recognizable while fitting a 1280x720 Linux VT (approx. 160x45 chars) beside
+the info column.
+Actual terminal rendering of this 80x40 art on V1 is **UNVERIFIED**.
 
 ## Rendering note
 "Software rendering" is expected while nouveau is disabled via

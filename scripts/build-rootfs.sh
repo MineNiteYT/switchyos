@@ -26,7 +26,7 @@ LOGO="$ROOT/SwitchyOS Tux.png"
 LOGO_SHA256="0ebac020b2d315357fc2dc9b7c4c1534be1a9b0e8255b58c34fdb0fbacbbc30d"
 FASTFETCH_CONFIG="$ROOT/config/fastfetch/config.jsonc"
 FASTFETCH_LOGO="$ROOT/config/fastfetch/SwitchyOS-logo.txt"
-FASTFETCH_LOGO_SHA256="dc15a244780d19ce0da8aee594b102e9c2b63924fdad2e371290f28013d5ec5f"
+FASTFETCH_LOGO_SHA256="580eb9d59eec743c320b6c339acc84ac5635e007dbb1fb4dbc9259f949118d93"
 WIFI_FW_DIR="$ROOT/downloads/wifi"
 # Verified Armada BCM4356A3 firmware SHA-256 (scripts/fetch-wifi-firmware.sh, docs/wifi.md)
 SHA_BIN="ce4ed5a7389634c37c1920b0d70e12c4be17e43cc6f191800240c3aa02e20ca2"

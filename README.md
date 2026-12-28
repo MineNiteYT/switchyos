@@ -30,8 +30,8 @@ rootfs build including all current additions) remain **UNVERIFIED**. See
   isolated `/switchroot/arch-gpu/` directory.
 - Desktop: XFCE + LightDM (`lightdm-gtk-greeter`), `fastfetch` with system-wide
   config `/etc/xdg/fastfetch/config.jsonc` showing the pre-rendered monochrome
-  ASCII art `config/fastfetch/SwitchyOS-logo.txt` (`logo.type = "file-raw"`,
-  SHA-256 `dc15a244780d19ce0da8aee594b102e9c2b63924fdad2e371290f28013d5ec5f`);
+  ASCII art `config/fastfetch/SwitchyOS-logo.txt` (80x40, `logo.type = "file-raw"`,
+  SHA-256 `580eb9d59eec743c320b6c339acc84ac5635e007dbb1fb4dbc9259f949118d93`);
   `chafa` and `imagemagick` are also installed for regenerating the ASCII art.
   The original `SwitchyOS Tux.png`
   (SHA-256 `0ebac020b2d315357fc2dc9b7c4c1534be1a9b0e8255b58c34fdb0fbacbbc30d`)
