@@ -348,88 +348,120 @@ Hardware test result (2026-12-28, V1): **K1 did not fix the PTE fault** —
 The working `[SwitchyOS]` entry is unchanged; next isolation step is user-space
 Mesa (`/opt/mesa-switch`, see §4.6).
 
-### 4.6 Patched Mesa build plan (report only, build NOT started)
+### 4.6 Patched Mesa cross-build (implemented, 2026-12-29)
 
-Goal: build Armada's Mesa 26.3.1 + its 64 Switch patches for aarch64 and install
-**only** under `/opt/mesa-switch` on the target rootfs. The system Mesa
-(ALARM `mesa 1:26.3.3-1`) must stay untouched because both Hekate entries share
-the `SWR-ARCH` rootfs.
+Goal: Armada's Mesa 26.3.1 + its 64 Switch patches cross-built for aarch64 and
+installed **only** under `/opt/mesa-switch` on the target rootfs. The system
+Mesa (ALARM `mesa 1:26.3.3-1`) stays untouched because both Hekate entries
+share the `SWR-ARCH` rootfs. Driver: `scripts/build-mesa-switch.sh` (idempotent,
+no sudo). Per-session switch: `scripts/mesa-switch-env.sh`.
 
 Source and provenance (verified):
 - `https://archive.mesa3d.org/mesa-26.3.1.tar.xz`, SHA256
   `4e4e438eac7b840a9383988cbb7c08dad8041da544b9319fc26d319fa7348961`
   (matches `packages/mesa/BASE.env`).
-- 64 patches from Armada `https://github.com/ETCHDEV/armada` branch
-  `nintendo-switch`, release `switch-2026.12.08`,
-  `devices/nintendo-switch/packages/mesa/patches/` (upstream commits pinned in
-  `PATCHES.md`, vendored copies planned under `patches/armada-mesa/` with
-  self-computed SHA256 checks).
+- 64 patches from Armada `https://github.com/ETCHDEV/armada` release
+  `switch-2026.12.08`, `devices/nintendo-switch/packages/mesa/patches/`
+  (upstream commits pinned in `PATCHES.md`), vendored under
+  `patches/armada-mesa/` with `SHA256SUMS`. All 64 apply cleanly in order to
+  pristine 26.3.1 with `patch -p1 --fuzz=0 --forward --no-backup-if-mismatch`;
+  any failure aborts the build (no patch dropped or rewritten).
+- Build-time host dependency `LLVMSPIRVLib` for native `mesa_clc` / NVK
+  shaders is built locally (no sudo) from
+  `https://github.com/KhronosGroup/SPIRV-LLVM-Translator/archive/refs/tags/v23.1.4.tar.gz`
+  (tag `v23.1.4`, SHA256
+  `8fdf6e9f1991b883af31e7592bb535f7191a1f24438ad8b833099a0989725e86`) with
+  SPIRV-Headers commit `5c6004e758e0c80185ef2cee93ae5c10fa342a5b`
+  (`https://github.com/KhronosGroup/SPIRV-Headers/archive/5c6004e758e0c80185ef2cee93ae5c10fa342a5b.tar.gz`,
+  SHA256 `cc1bdb9d3ecee75c00eab4e60387909d27152ec5f13ac928ee984ae952b6f70c`).
+  This matches host `llvm-config 23.1.7`; installed only into
+  `build/mesa-switch/host-clc-deps/`.
 
-Build strategy — **cross-compile on x86_64, not QEMU**:
-- Host already has `meson 1.13.1`, `ninja 1.13.2`,
-  `aarch64-linux-gnu-gcc/g++ 16.2.0`, `bison`, `flex`, `wayland-scanner`,
-  `glslangValidator`, `spirv-as`, `clang 23.1` / `libclang.so.23.1`,
-  `pkg-config 3.0.11`, `rustc 1.98.1`. QEMU exists but is slower and risks
-  build-host contamination; cross-compiling is reliable if an aarch64 sysroot
-  with dev files is supplied.
-- Missing host-side items (user-level, **no sudo**): `python3-mako`
-  (`pip install --user mako`), `rustup target add aarch64-unknown-linux-gnu`,
-  `cargo install bindgen-cli` (≥ 0.71.1, excluding 0.72.0/0.73.0/0.73.1),
-  plus `LIBCLANG_PATH=/usr/lib`.
-- aarch64 sysroot: extract selected official Arch Linux ARM `extra`/`core`
-  packages (versions from `https://ca.us.mirror.archlinuxarm.org/aarch64/extra/extra.db.tar.gz`
-  and `.../core/core.db.tar.gz`, GPG-verified against the ALARM key
-  `68B3537F39A313B3E574D06777193F152BDBE6A6`) into `build/mesa-sysroot/`
-  (gitignored). Needed dev packages: `libdrm 2.4.134-1`, `libglvnd 1.7.1-1`,
-  `libx11 1.8.14-1`, `libxcb 1.17.0-1`, `libxdamage 1.1.7-1`,
-  `libxext 1.3.7-1`, `libxfixes 6.0.2-1`, `libxshmfence 1.3.3-1`,
-  `libxxf86vm 1.1.7-1`, `wayland 1.26.0-1`, `wayland-protocols 1.50-1`,
-  `vulkan-headers 1:1.4.370.0-1`, `vulkan-icd-loader 1.4.370.0-1`,
-  `libunwind 1.8.3-1`, `zlib 1:1.4-1`, `zstd 1.6.0-1`, `expat 2.11.0-1`,
-  `libelf 0.197-1` (plus transitive runtime libs as needed).
-- Meson cross file (`aarch64-linux-gnu-gcc/g++`, `sys_root=build/mesa-sysroot`,
-  `pkg_config_libdir` pointing into the sysroot, Rust target
-  `aarch64-unknown-linux-gnu` with
-  `CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc`;
-  host `wayland-scanner`, `bison`, `flex`, `bindgen`).
+Cross-build strategy (x86_64 host, no QEMU, no sudo, no host `/opt` changes):
+- User-installed host tools: `python-mako 1.4.3-1` (pacman), `rustup target add
+  aarch64-unknown-linux-gnu`, `bindgen-cli 0.73.2` and `cbindgen 0.29.4`
+  (cargo). Host `meson 1.13.1`, `ninja 1.13.2`, `aarch64-linux-gnu-gcc/g++
+  16.2.0`, `rustc 1.98.1`, `cmake`, `llvm-config 23.1.7`.
+- aarch64 sysroot: 25 GPG-verified ALARM `core`/`extra` packages from
+  `https://ca.us.mirror.archlinuxarm.org/aarch64` (key
+  `68B3537F39A313B3E574D06777193F152BDBE6A6` taken from
+  `build/rootfs/usr/share/pacman/keyrings/archlinuxarm.gpg`), extracted into
+  `build/mesa-switch/sysroot/` (gitignored): `expat`, `libelf`, `zlib`, `zstd`,
+  `systemd-libs`, `libdrm`, `libglvnd`, `libunwind`, `libx11`, `libxau`,
+  `libxcb`, `libxdamage`, `libxdmcp`, `libxext`, `libxfixes`, `libxshmfence`,
+  `libxxf86vm`, `xcb-util-keysyms`, `xorgproto`, `wayland`,
+  `wayland-protocols`, `vulkan-headers`, `vulkan-icd-loader`, `spirv-tools`.
+  Exact versions are pinned in `scripts/build-mesa-switch.sh`.
+- Meson cross file `build/mesa-switch/aarch64.ini`: `aarch64-linux-gnu-gcc/g++`,
+  `rust = ['rustc', '--target=aarch64-unknown-linux-gnu']`,
+  `CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc`,
+  host `bindgen`, `wayland-scanner`, plus native `mesa_clc` / `vtn_bindgen2` /
+  `cbindgen` in `native.ini`. No `sys_root=` (Debian's cross `libc.so` uses
+  absolute `/lib/libc.so.6`, which breaks under `--sysroot`); pkg-config
+  supplies `-I$SYSROOT/usr/include` and `-L$SYSROOT/usr/lib`.
 - Meson options: `--prefix=/opt/mesa-switch --libdir=lib`,
   `-Dgallium-drivers=nouveau,tegra,zink`, `-Dvulkan-drivers=nouveau`,
   `-Dplatforms=x11,wayland`, `-Dglx=dri -Degl=enabled -Dgbm=enabled`,
-  `-Dglvnd=enabled -Dglvnd-vendor-name=switchyos`, `-Dllvm=disabled`,
-  `-Dteflon=false -Dspirv-tools=disabled -Dvideo-codecs=`,
+  `-Dglvnd=enabled -Dglvnd-vendor-name=switchyos`,
+  `-Dllvm=disabled -Dmesa-clc=system -Dteflon=false -Dvideo-codecs=`,
   `-Dgallium-va=disabled -Dlmsensors=disabled -Dvalgrind=disabled`,
-  `-Dlibunwind=disabled` (trim as meson requires). Rust/nak is required by NVK
-  in Mesa 26.3.1; `venus-protocol` is not needed (no virtio-vk).
-- Install via `DESTDIR="$ROOT/build/mesa-switch-stage"` into
-  `build/mesa-switch-stage/opt/mesa-switch` (never host `/opt`), then package
-  as `out/mesa-switch.tar.xz` for transfer to the Switch's `SWR-ARCH` rootfs.
+  `-Dlibunwind=disabled -Ddisplay-info=disabled -Dgles1=disabled
+  -Dgles2=enabled -Dgallium-extra-hud=false -Dxlib-lease=disabled
+  -Dvulkan-layers= -Dtools=`. NVK's Rust/nak code is built for aarch64;
+  `mesa_clc` is a native x86_64 host tool (`-Dmesa-clc=system`).
+- `DESTDIR="$ROOT/build/mesa-switch-stage"` →
+  `build/mesa-switch-stage/opt/mesa-switch`, packaged as
+  `out/mesa-switch.tar.xz` (8.3 MiB), SHA256
+  `1cb4060cea33d7b349851677ac1e4d36875d022b54aadac1ebf69099fc502cdb`
+  (`out/mesa-switch-SHA256SUMS`).
 
-Per-session wrapper (`scripts/mesa-switch-env.sh`, to be created):
+Verified generated artifacts (all ELF files are ARM aarch64):
+- `lib/libEGL_switchyos.so.0`, `lib/libGLX_switchyos.so.0`,
+  `lib/libgbm.so.1`, `lib/libgallium-26.3.1.so`, `lib/libvulkan_nouveau.so`
+- `lib/gbm/dri_gbm.so`, `lib/dri/{libdril_dri.so,nouveau_dri.so,tegra_dri.so,zink_dri.so}`
+  (the three `*_dri.so` names are symlinks to `libdril_dri.so`)
+- `share/glvnd/egl_vendor.d/50_switchyos.json`,
+  `share/vulkan/icd.d/nouveau_icd.aarch64.json`,
+  `share/drirc.d/00-{mesa,nvk,zink}-defaults.conf`
+- Runtime `NEEDED` libraries are supplied by ALARM packages (`mesa`,
+  `libdrm`, `libglvnd`, `libx11`, `libxcb`, `libxshmfence`, `wayland`,
+  `systemd-libs`, `zlib`, `zstd`, `expat`, `libelf`, `gcc-libs`), plus
+  `libSPIRV-Tools.so` from `spirv-tools` and `libxcb-keysyms.so.1` from
+  `xcb-util-keysyms`. On the live Switch verify those two with
+  `pacman -Q spirv-tools xcb-util-keysyms` (UNVERIFIED on device).
+
+Per-session wrapper `scripts/mesa-switch-env.sh` (source it, never execute;
+changes only the current shell environment):
+- `MESA_SWITCH_GL=nouveau` by default, or `MESA_SWITCH_GL=zink` (opt-in).
 - `LD_LIBRARY_PATH=/opt/mesa-switch/lib`
-- `__EGL_VENDOR_LIBRARY_FILENAMES=/opt/mesa-switch/share/glvnd/egl_vendor.d/50_switchyos.json`
-  (libglvnd 1.7.1 supports `__EGL_VENDOR_LIBRARY_DIRS` /
-  `__EGL_VENDOR_LIBRARY_FILENAMES`; verified on host libEGL.so.1)
-- `__GLX_VENDOR_LIBRARY_NAME=switchyos` (selects `libGLX_switchyos.so.0`)
-- `GBM_BACKEND=/opt/mesa-switch/lib/gbm/dri_gbm.so`
-- `VK_ICD_FILENAMES=/opt/mesa-switch/share/vulkan/icd.d/nouveau_icd.aarch64.json`
-  (`VK_DRIVER_FILES` for newer loaders)
-- `LIBGL_DRIVERS_PATH=/opt/mesa-switch/lib/dri`, `NVK_I_WANT_A_BROKEN_VULKAN_DRIVER=1`
-  (harmless even with patch `1075`)
+- `__GLX_VENDOR_LIBRARY_NAME=switchyos`,
+  `__EGL_VENDOR_LIBRARY_FILENAMES=/opt/mesa-switch/share/glvnd/egl_vendor.d/50_switchyos.json`
+- `GBM_BACKENDS_PATH=/opt/mesa-switch/lib/gbm` and `GBM_BACKEND=dri`
+  (`src/gbm/main/backend.c`: `GBM_BACKEND` is a backend **name**, not a path;
+  `GBM_BACKENDS_PATH` is searched for `<name>_gbm.so`).
+- `LIBGL_DRIVERS_PATH=/opt/mesa-switch/lib/dri`,
+  `MESA_LOADER_DRIVER_OVERRIDE=$MESA_SWITCH_GL`, `GALLIUM_DRIVER=zink` only
+  for zink.
+- `VK_ICD_FILENAMES` / `VK_DRIVER_FILES=/opt/mesa-switch/share/vulkan/icd.d/nouveau_icd.aarch64.json`,
+  `NVK_I_WANT_A_BROKEN_VULKAN_DRIVER=1` (harmless with patch `1075`).
 
-Disk space: 98 GiB free on `/home`, 7.3 GiB free on `/tmp`. Estimated need
-~2–3 GiB (88 MiB tarball, ~650 MiB extracted source, ~150 MiB sysroot,
-~1–1.5 GiB cross build, ~60–100 MiB staged install/tar).
-
-Sudo commands (all run by the user, none by the assistant):
-- None for downloading/verifying ALARM packages, cross-building or staging.
-- `sudo cp -a build/mesa-switch-stage/opt/mesa-switch /mnt/switchyos/opt/`
-  after mounting the `SWR-ARCH` ext4 rootfs (or equivalent install on the
-  live Switch). Optional: `sudo pacman -S python-mako` instead of
-  `pip install --user mako`.
-
-Open: exact generated filenames (`50_switchyos.json`, `nouveau_icd.aarch64.json`)
-and whether the 64 patches apply cleanly to pristine 26.3.1 with `patch -p1`
-are **UNVERIFIED** until the build is run.
+Install and test on the Switch (commands run by the user; assistant never runs
+sudo or copies anything to the device):
+```sh
+# On the build host, over SSH to the live Switch:
+scp out/mesa-switch.tar.xz out/mesa-switch-SHA256SUMS scripts/mesa-switch-env.sh switch@192.168.178.154:~/
+# On the Switch (as switch):
+sha256sum -c ~/mesa-switch-SHA256SUMS
+# As root on the Switch:
+sudo pacman -S --needed spirv-tools xcb-util-keysyms
+sudo tar -xJf ~switch/mesa-switch.tar.xz -C /
+# Per-session test (stop LightDM first, then start the compositor from that shell):
+sudo systemctl stop lightdm
+source ~/mesa-switch-env.sh
+startplasma-wayland     # or: MESA_SWITCH_GL=zink source ~/mesa-switch-env.sh; weston
+```
+Hardware result of `/opt/mesa-switch` on V1 is **UNVERIFIED**; the promotion
+gate in §4.5 still applies.
 
 ### 4.5 Stage 3 — decision criteria and promotion gate
 
@@ -448,7 +480,7 @@ are **UNVERIFIED** until the build is run.
   killed` / `libgallium` segfaults. The working entry keeps
   `nouveau.modeset=0` and its xusb+HCD-only initramfs until then.
 
-### 4.6 Safety
+### 4.7 Safety
 
 - No `dd`, `mkfs`, `parted` or writes to eMMC/NAND in any step; only copy files
   to the FAT32 `/switchroot/arch-gpu/` directory on the SD card.
@@ -462,10 +494,11 @@ are **UNVERIFIED** until the build is run.
 - Exact Mesa version currently installed on the V1 test rootfs, and whether it
   contains any mojyack patches.
 - Whether `NOUVEAU_VM_BIND` and `NVK_DEBUG` are available in that Mesa build.
-- Whether Armada's Mesa 26.3.1 patch stack builds/runs cleanly on V1 (Armada
-  tested OLED only).
+- Whether the cross-built `/opt/mesa-switch` (Armada Mesa 26.3.1 + 64 patches)
+  runs cleanly on V1 (Armada tested OLED only); the build itself is verified,
+  the hardware test is **UNVERIFIED**.
 - Whether `0013` + `0014` + `0015` eliminate `reason PTE` / `channel killed`
-  under KWin on V1.
+  under KWin on V1 (K1 test: they did not).
 - Whether pstore/ramoops survives a forced reboot on V1 (use GPU-test UART
   logging as fallback).
 - Whether JumpLink `0011` prevents PMU HALT on V1.
