@@ -463,6 +463,56 @@ startplasma-wayland     # or: MESA_SWITCH_GL=zink source ~/mesa-switch-env.sh; w
 Hardware result of `/opt/mesa-switch` on V1 is **UNVERIFIED**; the promotion
 gate in §4.5 still applies.
 
+### 4.8 Parked GPU work — V1 test results (2026-12-30, reported by user)
+
+Further GPU work is **parked**. The isolated `[SwitchyOS GPU test]` boot entry
+and the working `[SwitchyOS]` entry are kept unchanged; no kernel, boot file,
+initramfs or image was modified for this update.
+
+Reported results on V1 with `/opt/mesa-switch` (Armada Mesa 26.3.1 + 64
+patches):
+- `eglinfo` works with **zink / NVK**, reporting **OpenGL 4.5**.
+- **Native `nouveau` GL fails `eglInitialize`**.
+- **KDE Plasma still freezes**, the last time **before the splash screen**.
+  The kernel log of that boot shows **no nouveau error, oops or panic**;
+  cause **unknown**.
+- `kwin_wayland` has **file capabilities**, which make the dynamic loader
+  ignore `LD_LIBRARY_PATH` (and therefore prevent `scripts/mesa-switch-env.sh`
+  from selecting `/opt/mesa-switch` for that process). The capability on
+  `kwin_wayland` **has been restored** by the user. The exact capability value
+  and the resulting `getcap` output are **UNVERIFIED** (not provided).
+
+Raw log output: the message announcing these results referenced log output to
+be pasted below, but **no log text was included**. No log is fabricated here;
+paste the verbatim log and it can be appended under this section.
+
+Concrete next steps for later (not executed, GPU work parked):
+1. Capture and append the verbatim boot freeze log (dmesg / journal /
+   `kwin_wayland` stderr) plus `getcap "$(command -v kwin_wayland)"`.
+2. Compare GL/EGL/Vulkan capability with `/opt/mesa-switch` sourced:
+   `eglinfo -B`, `glxinfo -B`, `vulkaninfo --summary` for both
+   `MESA_SWITCH_GL=nouveau` and `MESA_SWITCH_GL=zink`, with `MESA_DEBUG=1`
+   / `LIBGL_DEBUG=verbose` when `eglInitialize` fails.
+3. Resolve the `kwin_wayland` capability/env conflict explicitly before any
+   further Plasma test: either remove the file capability (`sudo setcap -r ...`,
+   then re-add it after testing) or test a Plasma session started from a
+   capability-free helper; do not assume `LD_LIBRARY_PATH` reaches `kwin_wayland`.
+4. Prefer **XFCE on X11** over Plasma for the next GPU test: Xorg/XFCE processes
+   do not carry that `kwin_wayland` capability, so `source
+   ~/mesa-switch-env.sh` followed by `startxfce4` (after `sudo systemctl stop
+   lightdm`) can actually reach `/opt/mesa-switch`. Test `nouveau` GLX first,
+   then `MESA_SWITCH_GL=zink` (GL over NVK).
+5. Test **Steam on the GPU** under the same X11 session with
+   `MESA_SWITCH_GL=zink` (NVK Vulkan is the verified working zink/NVK path) and
+   check whether the Steam runtime overrides `LD_LIBRARY_PATH` /
+   `VK_ICD_FILENAMES`; record `glxinfo -B` and a Proton title's log.
+6. Investigate main-kernel GPU enablement (XFCE + Steam on the normal
+   `[SwitchyOS]` entry) separately; see the research notes for the main-kernel
+   GPU question before touching `boot/boot.cmd`, `boot/mkinitcpio.conf` or
+   `out/kernel/`.
+7. The promotion gate in §4.5 remains in force: no GPU change is promoted to
+   `[SwitchyOS]` without repeated cold-boot and compositor stress tests.
+
 ### 4.5 Stage 3 — decision criteria and promotion gate
 
 - PTE fault gone only under `LIBGL_ALWAYS_SOFTWARE=1` (case D): the fault is
@@ -502,3 +552,8 @@ gate in §4.5 still applies.
 - Whether pstore/ramoops survives a forced reboot on V1 (use GPU-test UART
   logging as fallback).
 - Whether JumpLink `0011` prevents PMU HALT on V1.
+- Cause of the KDE Plasma freeze before the splash screen with patched Mesa
+  (no nouveau kernel error/oops/panic in that boot's log); native nouveau GL
+  `eglInitialize` failure; exact `kwin_wayland` file capability and whether
+  XFCE/Steam work on the GPU in the main kernel — all **UNVERIFIED** (parked,
+  see §4.8).
