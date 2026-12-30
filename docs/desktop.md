@@ -45,38 +45,38 @@ System-wide config is `/etc/xdg/fastfetch/config.jsonc` (source:
 `src/common/impl/FFPlatform_unix.c` (`getConfigDirs` adds
 `FASTFETCH_TARGET_DIR_ETC "/xdg/"`, i.e. `/etc/xdg/`, before
 `FASTFETCH_TARGET_DIR_ETC "/"`), `src/fastfetch.c` (`--list-config-paths`),
-`src/logo/logo.c` (`FF_LOGO_TYPE_FILE_RAW` calls `logoPrintFileIfExists(false, false)`,
-i.e. prints the file verbatim without color-code replacement) and
-`doc/json_schema.json` (`logo.type`, `logo.source`, `logo.padding`). A user config
-in `~/.config/fastfetch/config.jsonc` takes precedence over the system-wide one.
+`doc/json_schema.json` (`logo.type`, `logo.source`, `logo.color`, `logo.padding`)
+and the [Logo options](https://github.com/fastfetch-cli/fastfetch/wiki/Logo-options)
+wiki (`logo.type: "file"` replaces color placeholders `$1`–`$9` with
+`logo.color` values; `"file-raw"` prints the file verbatim without replacement).
+A user config in `~/.config/fastfetch/config.jsonc` takes precedence over the
+system-wide one.
 
-The active config uses the pre-rendered monochrome ASCII art version of the
-SwitchyOS logo instead of live chafa rendering:
+The active config uses a compact, colored ASCII Tux directly beside the info
+column (Debian-style layout) instead of a full-width raster render:
 
 ```jsonc
 "logo": {
-  "type": "file-raw",
+  "type": "file",
   "source": "/usr/share/switchyos/SwitchyOS-logo.txt",
+  "color": { "1": "light_cyan", "2": "bright_yellow", "3": "bright_red" },
   "padding": { "right": 2 }
 }
 ```
 
-Source file: `config/fastfetch/SwitchyOS-logo.txt` (80x40 monochrome ASCII,
-2668 bytes, SHA-256
-`580eb9d59eec743c320b6c339acc84ac5635e007dbb1fb4dbc9259f949118d93`),
-installed with a SHA-256 check in `scripts/build-rootfs.sh`. Generated from
-`SwitchyOS Tux.png` (SHA-256
-`0ebac020b2d315357fc2dc9b7c4c1534be1a9b0e8255b58c34fdb0fbacbbc30d`):
-alpha-composited on white, cropped to the non-white bounding box, resized to
-80x40 (LANCZOS), mapped to the 10-level ramp ` .:-=+*#%@` with contrast 1.35
-and gamma 0.85, spaces for background instead of dot padding. This keeps Tux
-recognizable while fitting a 1280x720 Linux VT (approx. 160x45 chars) beside
-the info column.
-Rendering of this 80x40 config was checked on the x86_64 build host with
-`fastfetch 2.73.1`: the logo occupies 80 columns + 2 padding columns, the info
-column uses about 31 columns (~113 total, 40 rows), and Tux is clearly
-recognizable without dot padding. Actual terminal rendering of the 80x40 art on
-V1 is **UNVERIFIED**.
+Source file: `config/fastfetch/SwitchyOS-logo.txt` (19 lines, 27 visible columns,
+504 bytes, SHA-256
+`2002b104d5d779a7346aaf9c412719ee838ab337657e1b3e9808f497447a46dc`),
+installed with a SHA-256 check in `scripts/build-rootfs.sh`. It is a hand-cleaned
+compact Tux derived from `SwitchyOS Tux.png` (SHA-256
+`0ebac020b2d315357fc2dc9b7c4c1534be1a9b0e8255b58c34fdb0fbacbbc30d`), with
+`$1` on the body (light cyan), `$2` on the beak (bright yellow) and `$3` on the
+right foot (bright red, matching the Switch Joy-Con colors).
+
+Verified on the x86_64 build host with `fastfetch 2.73.1`: 19 logo rows,
+27 columns + 2 padding columns, info column starting immediately to the right
+(~78 columns total), fitting an 80x24 terminal. Actual terminal rendering of
+this compact colored art on V1 is **UNVERIFIED**.
 
 ### Updating fastfetch on an existing V1 installation
 
@@ -85,21 +85,75 @@ A live fastfetch output showing dot-filled margins, a ~150-column-wide Tux,
 the dot-padded 150x75 logo
 (`dc15a244780d19ce0da8aee594b102e9c2b63924fdad2e371290f28013d5ec5f`,
 commit `4dab3da`) and the ALARM identity predate commits `8a6aef1` (dot-free
-80x40 logo) and `b8deeb8`
-(SwitchyOS `/etc/os-release`, hostname `switchy`). Rebuilding the rootfs with
-`scripts/build-rootfs.sh` installs the current files; to update only fastfetch
-on an existing install, copy both files and install them as root (user-run,
-e.g. via SSH or SD card):
+80x40 logo), `ffbe1cf` (update docs) and `b8deeb8` (SwitchyOS `/etc/os-release`,
+hostname `switchy`). Rebuilding the rootfs with `scripts/build-rootfs.sh`
+installs the current files; to update only fastfetch on an existing install,
+paste the following on the Switch as the `switch` user (root password required,
+no `scp`/SD card needed):
 
 ```sh
-# From the build host (requires working SSH auth to the Switch):
-scp config/fastfetch/SwitchyOS-logo.txt switch@<switch-ip>:/tmp/SwitchyOS-logo.txt
-scp config/fastfetch/config.jsonc       switch@<switch-ip>:/tmp/fastfetch-config.jsonc
-
-# On the Switch (as root):
-install -Dm644 /tmp/SwitchyOS-logo.txt /usr/share/switchyos/SwitchyOS-logo.txt
-install -Dm644 /tmp/fastfetch-config.jsonc /etc/xdg/fastfetch/config.jsonc
-sha256sum /usr/share/switchyos/SwitchyOS-logo.txt   # expect 580eb9d5...
+sudo install -d -m 755 /usr/share/switchyos /etc/xdg/fastfetch
+sudo tee /usr/share/switchyos/SwitchyOS-logo.txt >/dev/null <<'EOF'
+$1          .-@@@@-.
+$1        .@@@@@@@@@@.
+$1       @@@@@%@@%@@@@
+$1       @@@%@@  @@%@@@
+$1       @@@@@@@@@@@@@@
+$1       @@@@@@$2++$1@@@@@
+$1        @@@@+$2--$1+@@@@
+$1         @@@    @@@
+$1        @@@      @@@
+$1       @@@        @@@
+$1      @@@          @@@
+$1     @@@            @@@
+$1    @@@              @@@
+$1   @@@                @@@
+$1  +###+              $3+%%%+
+$1 +#####+            $3+%%%%%+
+$1+#######.          $3.%%%%%%%+
+$1#########@@@@@@@@@$3%%%%%%%%%%
+$1   .+###.           $3+%%%%.
+EOF
+sudo tee /etc/xdg/fastfetch/config.jsonc >/dev/null <<'EOF'
+{
+  "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/dev/doc/json_schema.json",
+  "logo": {
+    "type": "file",
+    "source": "/usr/share/switchyos/SwitchyOS-logo.txt",
+    "color": {
+      "1": "light_cyan",
+      "2": "bright_yellow",
+      "3": "bright_red"
+    },
+    "padding": {
+      "right": 2
+    }
+  },
+  "modules": [
+    "title",
+    "separator",
+    "os",
+    "host",
+    "kernel",
+    "uptime",
+    "packages",
+    "shell",
+    "cursor",
+    "de",
+    "wm",
+    "terminal",
+    "cpu",
+    "gpu",
+    "memory",
+    "swap",
+    "disk",
+    "localip",
+    "locale",
+    "colors"
+  ]
+}
+EOF
+sha256sum /usr/share/switchyos/SwitchyOS-logo.txt   # expect 2002b104...
 fastfetch
 ```
 

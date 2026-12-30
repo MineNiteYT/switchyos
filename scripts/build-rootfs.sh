@@ -26,7 +26,7 @@ LOGO="$ROOT/SwitchyOS Tux.png"
 LOGO_SHA256="0ebac020b2d315357fc2dc9b7c4c1534be1a9b0e8255b58c34fdb0fbacbbc30d"
 FASTFETCH_CONFIG="$ROOT/config/fastfetch/config.jsonc"
 FASTFETCH_LOGO="$ROOT/config/fastfetch/SwitchyOS-logo.txt"
-FASTFETCH_LOGO_SHA256="580eb9d59eec743c320b6c339acc84ac5635e007dbb1fb4dbc9259f949118d93"
+FASTFETCH_LOGO_SHA256="2002b104d5d779a7346aaf9c412719ee838ab337657e1b3e9808f497447a46dc"
 WIFI_FW_DIR="$ROOT/downloads/wifi"
 # Verified Armada BCM4356A3 firmware SHA-256 (scripts/fetch-wifi-firmware.sh, docs/wifi.md)
 SHA_BIN="ce4ed5a7389634c37c1920b0d70e12c4be17e43cc6f191800240c3aa02e20ca2"
@@ -303,7 +303,7 @@ echo "==> Configuring X11 (German layout, DSI-1 rotate) and LightDM"
 ACTUAL_LOGO_SHA256="$(sha256sum "$LOGO" | awk '{print $1}')"
 [[ "$ACTUAL_LOGO_SHA256" == "$LOGO_SHA256" ]] || { echo "Logo SHA256 mismatch: $ACTUAL_LOGO_SHA256" >&2; exit 1; }
 install -Dm644 "$LOGO" "$ROOTFS/usr/share/pixmaps/SwitchyOS-Tux.png"
-# Pre-rendered ASCII logo for fastfetch (logo.type = "file-raw"), 80x40, monochrome
+# Compact colored ASCII Tux for fastfetch (logo.type = "file", $1/$2/$3 color tags), 19x27
 [[ -f "$FASTFETCH_LOGO" ]] || { echo "Missing: $FASTFETCH_LOGO" >&2; exit 1; }
 ACTUAL_FASTFETCH_LOGO_SHA256="$(sha256sum "$FASTFETCH_LOGO" | awk '{print $1}')"
 [[ "$ACTUAL_FASTFETCH_LOGO_SHA256" == "$FASTFETCH_LOGO_SHA256" ]] || { echo "Fastfetch logo SHA256 mismatch: $ACTUAL_FASTFETCH_LOGO_SHA256" >&2; exit 1; }
