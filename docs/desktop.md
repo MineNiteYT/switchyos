@@ -134,7 +134,7 @@ sudo tee /etc/xdg/fastfetch/config.jsonc >/dev/null <<'EOF'
     "separator",
     "os",
     "host",
-    "kernel",
+    { "type": "kernel", "format": "SwitchyOS {release}" },
     "uptime",
     "packages",
     "shell",
@@ -160,6 +160,39 @@ fastfetch
 A user config in `~/.config/fastfetch/config.jsonc` overrides the system-wide
 config and must be removed or updated if present. `GPU: Mesa llvmpipe` remains
 expected on the normal `[SwitchyOS]` entry while `nouveau.modeset=0` is active.
+
+### OS and kernel names in fastfetch
+
+- `OS` uses `PRETTY_NAME` (falling back to `NAME`, `ID`, then sysname) plus the
+  architecture, per upstream `src/modules/os/os.c` (`ffPrintOS`). No fastfetch
+  override is needed: `scripts/build-rootfs.sh` writes a dedicated
+  `/etc/os-release` (`NAME="SwitchyOS"`, `PRETTY_NAME="SwitchyOS"`,
+  `ID=switchyos`, `ID_LIKE="arch archarm"`) and hostname `switchy`, so a fresh
+  rootfs shows `OS: SwitchyOS aarch64` and `switch@switchy`. On an older
+  installation, replace the ALARM symlink first (do **not** write through it,
+  which would modify `/usr/lib/os-release`):
+
+  ```sh
+  sudo rm -f /etc/os-release
+  sudo tee /etc/os-release >/dev/null <<'EOF'
+  NAME="SwitchyOS"
+  PRETTY_NAME="SwitchyOS"
+  ID=switchyos
+  ID_LIKE="arch archarm"
+  EOF
+  printf 'switchy\n' | sudo tee /etc/hostname >/dev/null
+  ```
+
+- `Kernel` prints `uname -s` + `uname -r` by default, per upstream
+  `src/modules/kernel/kernel.c` (`printf("%s %s\n", info->name, info->release)`).
+  The config above overrides only the display string with
+  `{ "type": "kernel", "format": "SwitchyOS {release}" }`, yielding
+  `Kernel: SwitchyOS 7.4.0-rc1-g07e0c419b9f5-dirty` while keeping the real
+  `uname` output (and `/lib/modules/<release>` paths) untouched.
+  Changing `uname -s` from `Linux` to another sysname would require patching
+  the kernel's `init/version.c` and can break Linux-specific userspace checks;
+  `CONFIG_LOCALVERSION` only appends a suffix to `uname -r` (requires a kernel
+  rebuild and matching modules/initramfs). Neither is recommended or done here.
 
 ## Rendering note
 "Software rendering" is expected while nouveau is disabled via

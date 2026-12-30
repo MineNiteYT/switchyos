@@ -17,7 +17,7 @@
     "separator",
     "os",
     "host",
-    "kernel",
+    { "type": "kernel", "format": "SwitchyOS {release}" },
     "uptime",
     "packages",
     "shell",
