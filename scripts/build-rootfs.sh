@@ -303,7 +303,7 @@ echo "==> Configuring X11 (German layout, DSI-1 rotate) and LightDM"
 ACTUAL_LOGO_SHA256="$(sha256sum "$LOGO" | awk '{print $1}')"
 [[ "$ACTUAL_LOGO_SHA256" == "$LOGO_SHA256" ]] || { echo "Logo SHA256 mismatch: $ACTUAL_LOGO_SHA256" >&2; exit 1; }
 install -Dm644 "$LOGO" "$ROOTFS/usr/share/pixmaps/SwitchyOS-Tux.png"
-# Pre-rendered ASCII logo for fastfetch (logo.type = "file-raw"), 150x75, monochrome
+# Pre-rendered ASCII logo for fastfetch (logo.type = "file-raw"), 80x40, monochrome
 [[ -f "$FASTFETCH_LOGO" ]] || { echo "Missing: $FASTFETCH_LOGO" >&2; exit 1; }
 ACTUAL_FASTFETCH_LOGO_SHA256="$(sha256sum "$FASTFETCH_LOGO" | awk '{print $1}')"
 [[ "$ACTUAL_FASTFETCH_LOGO_SHA256" == "$FASTFETCH_LOGO_SHA256" ]] || { echo "Fastfetch logo SHA256 mismatch: $ACTUAL_FASTFETCH_LOGO_SHA256" >&2; exit 1; }

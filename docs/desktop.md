@@ -72,7 +72,40 @@ alpha-composited on white, cropped to the non-white bounding box, resized to
 and gamma 0.85, spaces for background instead of dot padding. This keeps Tux
 recognizable while fitting a 1280x720 Linux VT (approx. 160x45 chars) beside
 the info column.
-Actual terminal rendering of this 80x40 art on V1 is **UNVERIFIED**.
+Rendering of this 80x40 config was checked on the x86_64 build host with
+`fastfetch 2.73.1`: the logo occupies 80 columns + 2 padding columns, the info
+column uses about 31 columns (~113 total, 40 rows), and Tux is clearly
+recognizable without dot padding. Actual terminal rendering of the 80x40 art on
+V1 is **UNVERIFIED**.
+
+### Updating fastfetch on an existing V1 installation
+
+A live fastfetch output showing dot-filled margins, a ~150-column-wide Tux,
+`OS: Arch Linux ARM aarch64` and `switch@alarm` is from an **older rootfs**:
+the dot-padded 150x75 logo
+(`dc15a244780d19ce0da8aee594b102e9c2b63924fdad2e371290f28013d5ec5f`,
+commit `4dab3da`) and the ALARM identity predate commits `8a6aef1` (dot-free
+80x40 logo) and `b8deeb8`
+(SwitchyOS `/etc/os-release`, hostname `switchy`). Rebuilding the rootfs with
+`scripts/build-rootfs.sh` installs the current files; to update only fastfetch
+on an existing install, copy both files and install them as root (user-run,
+e.g. via SSH or SD card):
+
+```sh
+# From the build host (requires working SSH auth to the Switch):
+scp config/fastfetch/SwitchyOS-logo.txt switch@<switch-ip>:/tmp/SwitchyOS-logo.txt
+scp config/fastfetch/config.jsonc       switch@<switch-ip>:/tmp/fastfetch-config.jsonc
+
+# On the Switch (as root):
+install -Dm644 /tmp/SwitchyOS-logo.txt /usr/share/switchyos/SwitchyOS-logo.txt
+install -Dm644 /tmp/fastfetch-config.jsonc /etc/xdg/fastfetch/config.jsonc
+sha256sum /usr/share/switchyos/SwitchyOS-logo.txt   # expect 580eb9d5...
+fastfetch
+```
+
+A user config in `~/.config/fastfetch/config.jsonc` overrides the system-wide
+config and must be removed or updated if present. `GPU: Mesa llvmpipe` remains
+expected on the normal `[SwitchyOS]` entry while `nouveau.modeset=0` is active.
 
 ## Rendering note
 "Software rendering" is expected while nouveau is disabled via
