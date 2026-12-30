@@ -513,6 +513,62 @@ Concrete next steps for later (not executed, GPU work parked):
 7. The promotion gate in §4.5 remains in force: no GPU change is promoted to
    `[SwitchyOS]` without repeated cold-boot and compositor stress tests.
 
+### 4.9 Main-kernel GPU option for XFCE + Steam (research only, parked)
+
+Primary question (2026-12-30): can the GPU driver live in the **main kernel**
+so that XFCE and Steam use the GPU without a separate `-gpu` kernel? Findings
+from upstream/Armada/Switchroot source review (no build or boot files changed):
+
+- **Upstream kernel:** GM20B nouveau MMU support is mainline (e.g.
+  `drm/nouveau/mmu: Add gm20b mmu type`,
+  `cedc4d57df26170a2f1536cec276c5cc809a2462`); our Linux-NX baseline
+  `07e0c419b9f53fd74c82cf918dab939e45484f73` already carries the EXEC job
+  fence bookkeeping fix (`DMA_RESV_USAGE_BOOKKEEP`). However **NVK on GM20B is
+  not upstream-conformant**: Armada's Mesa patch `1075` is explicitly
+  `NOUPSTREAM` and relaxes the GM20B load gate, and Mesa's Tegra TODO
+  (`https://gitlab.freedesktop.org/mesa/mesa/-/work_items/14105`, referenced by
+  Faith Ekstrand's 2026-07-28 Mesa discussion) notes missing kernel work for
+  Vulkan on Tegra. Therefore an upstream-only kernel + upstream-only Mesa is
+  **not** sufficient for a supported Switch GPU desktop.
+- **Exact PTE-fault root cause remains UNVERIFIED.** No upstream commit or
+  discussion naming `fifo: fault READ ... reason PTE` under KWin on Linux-NX
+  7.4 / GM20B was found. GM20B/Tegra MMU/IOMMU-bit mappings, VM_BIND vs
+  GEM_PUSHBUF submission (Mesa patch `1045`), and buffer/fence lifetime are
+  hypotheses only, not confirmed causes.
+- **Armada's working reference stack** (`https://github.com/ETCHDEV/armada`,
+  release `switch-2026.12.08`, `devices/nintendo-switch/README.md`,
+  `HOW-IT-WORKS.md`, `KNOWN-ISSUES.md`): Steam Game Mode (gamescope) + KDE
+  Plasma, Mesa NVK (Vulkan) + nouveau (OpenGL), no software-rendering
+  fallback; Linux-NX `07e0c419b` + 21 kernel patches + Mesa 26.3.1 with 64
+  patches; gamescope carries a split display/GPU DRM-device selection patch.
+  Armada explicitly states **V1/V2/Lite are untested** (OLED verified only).
+- **One-kernel / two-boot-entry strategy (recommended, not yet implemented):**
+  kernel source patches cannot be switched at boot, but nouveau *binding* can.
+  Build a single main kernel with our verified JumpLink set + Armada GM20B
+  fixes (`0013`, `0014`, `0015`, plus `0010`/`0012`/`0016` and dependencies if
+  needed) and `CONFIG_SECURITY_LANDLOCK=y`, without `LOCALVERSION="-gpu"` once
+  validated. Keep `[SwitchyOS]` in `boot/boot.cmd` with
+  `nouveau.modeset=0` as the guaranteed fallback, and add a separate Hekate
+  entry without `nouveau.modeset=0` that uses the same kernel image plus GPU
+  firmware in its initramfs. This avoids maintaining two kernels while never
+  removing the working fallback; whether the added patches regress the
+  non-GPU entry is **UNVERIFIED** and must be boot-tested.
+- **Userspace for XFCE + Steam (evidence-based, UNVERIFIED as a full V1 recipe):**
+  native nouveau GL currently fails `eglInitialize` and the `tegra` Gallium
+  path segfaults, so prioritize **zink over NVK** (patched `/opt/mesa-switch`,
+  `eglinfo` GL 4.5 verified; earlier Weston on zink+NVK worked with
+  `NVK_I_WANT_A_BROKEN_VULKAN_DRIVER=1`). Test `startxfce4` on X11 with
+  `MESA_SWITCH_GL=zink` (Xorg has no `kwin_wayland` file capability, so
+  `LD_LIBRARY_PATH` reaches it), then Steam with `VK_ICD_FILENAMES` /
+  `NVK_I_WANT_A_BROKEN_VULKAN_DRIVER=1`; for gamescope/Steam Game Mode the
+  Armada gamescope DRM-device patch is required on Tegra's split display/GPU.
+  Steam may override `LD_LIBRARY_PATH`, so verify with `glxinfo -B` and
+  `vulkaninfo --summary` inside the Steam runtime before judging results.
+- **Promotion order:** capture the parked-boot logs → verify XFCE+zink →
+  verify Steam/NVK → promote kernel patches into the main kernel only after the
+  §4.5 10-cold-boot + stress gate passes. No `out/kernel/`, `out/boot/` or
+  `[SwitchyOS]` files modified in this research step.
+
 ### 4.5 Stage 3 — decision criteria and promotion gate
 
 - PTE fault gone only under `LIBGL_ALWAYS_SOFTWARE=1` (case D): the fault is
