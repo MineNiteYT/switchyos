@@ -94,7 +94,10 @@ if [ "$ROOTFS" = "/" ]; then
   LABEL="$(findmnt -rn -M / -o LABEL)"
   [ "$FSTYPE" = "$EXPECTED_FSTYPE" ] || die "Refusing '/': fstype '$FSTYPE', expected '$EXPECTED_FSTYPE'"
   [ "$LABEL" = "$EXPECTED_LABEL" ] || die "Refusing '/': label '${LABEL:-<none>}', expected '$EXPECTED_LABEL'"
-  grep -q '^ID=switchyos' /etc/os-release || die "Refusing '/': /etc/os-release has no ID=switchyos"
+  if ! grep -q '^ID=switchyos' /etc/os-release; then
+    echo "==> NOTE: '/etc/os-release' has no ID=switchyos (older live rootfs);" >&2
+    echo "    proceeding because ext4 + label ${EXPECTED_LABEL} matched." >&2
+  fi
   [ -d /usr/share/alsa ] || die "Refusing '/': /usr/share/alsa is missing"
 elif findmnt -rn -M "$ROOTFS" >/dev/null 2>&1; then
   FSTYPE="$(findmnt -rn -M "$ROOTFS" -o FSTYPE)"
