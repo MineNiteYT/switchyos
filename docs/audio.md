@@ -330,6 +330,43 @@ Licenses: `switch-l4t-configs` **Unlicense** (`http://unlicense.org/`);
   downstream codec/machine-driver work (or porting Switchroot's L4T changes);
   **no such mainline solution was found in Armada**.
 
+### 4.1 SwitchyOS implementation and volume safety audit
+
+Implemented by `scripts/fetch-audio-ucm.sh` (pinned Armada
+`switch-2026.12.08`, SHA-256 check on every downloaded blob),
+`scripts/install-audio-ucm.sh <rootfs>` (re-verifies hashes, backs up any
+existing destination with `.bak.<timestamp>` before replacement), and
+`scripts/build-rootfs.sh` (adds `pipewire`, `pipewire-pulse`, `pipewire-alsa`,
+`wireplumber`, `alsa-utils`, `pavucontrol`, `xfce4-pulseaudio-plugin` and calls
+both UCM scripts for fresh builds).
+
+Installed files under `/usr/share/alsa/ucm2/`:
+
+| Destination | Source / SHA-256 |
+| --- | --- |
+| `Tegra/rt5640/Nintendo-Switch.conf` | Armada blob `d97640ddcf998e2a380c81bd31d5d991708493941cb096ad532f3ead3da25652` |
+| `Tegra/rt5640/Nintendo-Switch-HiFi.conf` | Armada blob `4e8554cac26c08065081756552a69144b01a7d41ea3de208d50437eb4dee21f8` + safe-volume cap → `053e219a3d2f627a7df1fb81be3a2c861cb8760cccef8d61e447f5fdf407ec09` |
+| `conf.d/tegra-ape/Nintendo Switch.conf` | symlink blob `708c01509d3d1c913e24bde7ccfbd4c5fc49f7f447adf79e83832d2dae03efed` → `../../Tegra/rt5640/Nintendo-Switch.conf` |
+| `conf.d/tegra-ape/Nintendo Switch APE.conf` | same symlink blob |
+
+**Volume safety audit.** In Linux-NX `sound/soc/codecs/rt5640.c`, both
+`Speaker Playback Volume` and `HP Playback Volume` use
+`SOC_DOUBLE_TLV(..., 39, 1, out_vol_tlv)` with
+`DECLARE_TLV_DB_SCALE(out_vol_tlv, -4650, 150, 0)`:
+dB = `-46.50 + 1.50 * raw`, raw range `0..39` (`-46.50 .. +12.00 dB`),
+`0 dB` at raw `31`. Every numeric volume value set by the UCM sequences:
+
+| Sequence / control | Upstream raw | Upstream dB | Installed raw | Installed dB | ≤ 0 dB? |
+| --- | --- | --- | --- | --- | --- |
+| `EnableSequence`: `x Speaker Playback Volume` | 35 | +6.00 dB | **30** | **-1.50 dB** | yes (capped) |
+| `EnableSequence`: `x HP Playback Volume` | 29 | -3.00 dB | 29 | -3.00 dB | yes |
+
+No other `cset` in the UCM files sets a numeric volume (all others are mux
+selections or `on`/`off` switches). `PlaybackVolume` in `SectionDevice` only
+names the ALSA mixer control for userspace volume; it does not set a value.
+The 1.50 dB reduction on the speaker (`35 → 30`) keeps 0 dB at raw 31
+reachable by the user while preventing an +6.00 dB startup burst.
+
 ## 5. UNVERIFIED / not found
 
 - Exact contents of `/etc/asound.conf.tegrasndt210ref` and

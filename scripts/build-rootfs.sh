@@ -28,6 +28,7 @@ FASTFETCH_CONFIG="$ROOT/config/fastfetch/config.jsonc"
 FASTFETCH_LOGO="$ROOT/config/fastfetch/SwitchyOS-logo.txt"
 FASTFETCH_LOGO_SHA256="2002b104d5d779a7346aaf9c412719ee838ab337657e1b3e9808f497447a46dc"
 WIFI_FW_DIR="$ROOT/downloads/wifi"
+AUDIO_UCM_DIR="$ROOT/downloads/audio-ucm"
 # Verified Armada BCM4356A3 firmware SHA-256 (scripts/fetch-wifi-firmware.sh, docs/wifi.md)
 SHA_BIN="ce4ed5a7389634c37c1920b0d70e12c4be17e43cc6f191800240c3aa02e20ca2"
 SHA_CLM="8107aa3926c7a4ec35d8a0c508d5b563fa8b0b4a146aa912d6f3b2b4c06c1e4f"
@@ -174,7 +175,9 @@ arch-chroot "$ROOTFS" /usr/bin/bash -lc '
     sudo networkmanager openssh linux-firmware \
     xorg-server xorg-xinit xorg-xrandr xfce4 lightdm lightdm-gtk-greeter \
     network-manager-applet noto-fonts \
-    fastfetch chafa imagemagick
+    fastfetch chafa imagemagick \
+    pipewire pipewire-pulse pipewire-alsa wireplumber \
+    alsa-utils pavucontrol xfce4-pulseaudio-plugin
 '
 rc=$?
 set -e
@@ -187,7 +190,9 @@ if [[ $rc -ne 0 ]]; then
       sudo networkmanager openssh linux-firmware \
       xorg-server xorg-xinit xorg-xrandr xfce4 lightdm lightdm-gtk-greeter \
       network-manager-applet noto-fonts \
-      fastfetch chafa imagemagick
+      fastfetch chafa imagemagick \
+      pipewire pipewire-pulse pipewire-alsa wireplumber \
+      alsa-utils pavucontrol xfce4-pulseaudio-plugin
   '
 fi
 # Stop any remaining pacman-gpg processes
@@ -229,6 +234,12 @@ install -o root -g root -m 0644 "$WIFI_FW_DIR/brcmfmac4356A3-pcie.txt" \
   "$ROOTFS/usr/lib/firmware/brcm/brcmfmac4356-pcie.nintendo,icosa.txt"
 install -o root -g root -m 0644 "$WIFI_FW_DIR/BCM4356A3.hcd" \
   "$ROOTFS/usr/lib/firmware/brcm/BCM4356A3.nintendo,icosa.hcd"
+
+# --- Install verified Armada ALSA UCM2 for tegra-ape (docs/audio.md) ---
+# No proprietary firmware; upstream pinned and SHA-256 verified by fetch-audio-ucm.sh.
+echo "==> Fetching/verifying Armada ALSA UCM2 (audio)"
+bash "$ROOT/scripts/fetch-audio-ucm.sh"
+bash "$ROOT/scripts/install-audio-ucm.sh" "$ROOTFS"
 
 # --- Install own kernel modules + depmod (without breaking /lib) ---
 echo "==> Installing own kernel modules ($KREL)"
@@ -359,6 +370,10 @@ echo "== Xorg =="
 QEMU_CPU=cortex-a57 qemu-aarch64-static -L "$ROOTFS" "$ROOTFS/usr/bin/Xorg" -version | sed -n '1p'
 echo "== fastfetch =="
 QEMU_CPU=cortex-a57 qemu-aarch64-static -L "$ROOTFS" "$ROOTFS/usr/bin/fastfetch" --version | sed -n '1p'
+echo "== pipewire =="
+QEMU_CPU=cortex-a57 qemu-aarch64-static -L "$ROOTFS" "$ROOTFS/usr/bin/pipewire" --version | sed -n '1p'
+echo "== wireplumber =="
+QEMU_CPU=cortex-a57 qemu-aarch64-static -L "$ROOTFS" "$ROOTFS/usr/bin/wireplumber" --version | sed -n '1p'
 
 echo "== LSE static test (must be SIGILL under cortex-a57) =="
 TMPTEST="$(mktemp -d)"
